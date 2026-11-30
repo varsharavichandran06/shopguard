@@ -107,7 +107,9 @@ def verify_user(conn, s: Session, email: str, zip: str) -> dict:
 def get_user_orders(conn, s: Session) -> list[dict]:
     uid = _require_user(s)
     rows = conn.execute(
-        """SELECT o.id, o.status, o.placed_at, o.delivered_at, COUNT(i.id) AS items
+        """SELECT o.id, o.status, o.placed_at, o.delivered_at, COUNT(i.id) AS items,
+                  SUM(i.status = 'returned') AS returned_items,
+                  SUM(i.status = 'exchanged') AS exchanged_items
            FROM orders o JOIN order_items i ON i.order_id = o.id
            WHERE o.user_id = ? GROUP BY o.id ORDER BY o.placed_at DESC""",
         (uid,),

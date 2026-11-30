@@ -7,6 +7,7 @@ Each browser session gets its own copy of the store, so demo users never touch e
 import asyncio
 import json
 import os
+import threading
 import uuid
 from datetime import date
 from pathlib import Path
@@ -82,17 +83,30 @@ def spend_budget() -> None:
     BUDGET_FILE.write_text(json.dumps({today: data.get(today, 0) + 1}))
 
 
-async def run_turn(message: str):
+@st.cache_resource
+def _agent_loop() -> asyncio.AbstractEventLoop:
+    """One event loop for the whole server. The OpenAI client caches connections on the loop it
+    first ran in, so a new asyncio.run() per turn leaves it holding a closed loop ("Event loop is closed")."""
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True, name="agent-loop").start()
+    return loop
+
+
+async def _run_turn(message: str, db, session_path, history, cid, escalated):
     async with Conversation(
-        st.session_state.db,
-        st.session_state.session_path,
-        history=st.session_state.history,
-        conversation_id=st.session_state.cid,
-        trace_metadata={"source": "ui"},
+        db, session_path, history=history, conversation_id=cid, trace_metadata={"source": "ui"}
     ) as convo:
-        convo.escalated = st.session_state.escalated
+        convo.escalated = escalated
         turn = await convo.send(message)
-        st.session_state.history = convo.history
+        return turn, convo.history
+
+
+def run_turn(message: str):
+    s = st.session_state  # read session state here: the coroutine runs on another thread
+    fut = asyncio.run_coroutine_threadsafe(
+        _run_turn(message, s.db, s.session_path, s.history, s.cid, s.escalated), _agent_loop()
+    )
+    turn, s.history = fut.result()
     return turn
 
 
@@ -180,7 +194,7 @@ with chat_tab:
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 try:
-                    turn = asyncio.run(run_turn(prompt))
+                    turn = run_turn(prompt)
                 except Exception as e:
                     st.error(f"Agent error: {e}")
                     st.stop()

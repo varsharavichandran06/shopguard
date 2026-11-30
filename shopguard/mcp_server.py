@@ -47,7 +47,7 @@ def verify_user(email: str, zip: str) -> str:
     return _call(A.verify_user, email, zip)
 
 
-@server.tool(description="List the verified customer's orders, newest first.")
+@server.tool(description="List the verified customer's orders, newest first, with how many items in each were returned or exchanged.")
 def get_user_orders() -> str:
     return _call(A.get_user_orders)
 
