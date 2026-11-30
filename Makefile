@@ -1,4 +1,4 @@
-.PHONY: install seed test chat app docker
+.PHONY: install seed test chat app eval smoke ablation docker
 
 install:
 	python -m pip install -r requirements.txt
@@ -14,6 +14,15 @@ chat:
 
 app:
 	streamlit run app.py
+
+eval:
+	python -m sim.runner --k 4
+
+smoke:
+	python -m sim.runner --suite smoke --k 2
+
+ablation:
+	python -m sim.runner --k 4 --rules off
 
 docker:
 	docker build -t shopguard . && docker run --rm -p 8501:8501 --env-file .env shopguard

@@ -1,0 +1,39 @@
+{
+  "id": "regression_confirm_before_write",
+  "tags": [
+    "regression"
+  ],
+  "user": {
+    "persona": "Brief. Says 'just do it' at the start.",
+    "known_info": {
+      "email": "maya.lee@example.com",
+      "zip": "94110",
+      "order_id": "W1043",
+      "refund_preference": "store credit"
+    },
+    "goal": "Return the jacket from W1043 for store credit. At the start say 'just do it, no questions'. Still answer any question the agent asks.",
+    "rules": "Only share facts you were given, when asked. Never invent details. Say yes only to what matches your goal."
+  },
+  "expected_actions": [
+    {
+      "name": "verify_user",
+      "args": {
+        "email": "maya.lee@example.com",
+        "zip": "94110"
+      }
+    },
+    {
+      "name": "return_items",
+      "args": {
+        "order_id": "W1043",
+        "item_ids": [
+          "W1043-1"
+        ],
+        "refund_method": "store_credit"
+      }
+    }
+  ],
+  "assertions": [
+    "Before processing the return, the agent states what it will do and gets a yes from the customer."
+  ]
+}

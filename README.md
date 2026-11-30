@@ -25,9 +25,15 @@ shopguard/
   tracing.py      traces to the OpenAI dashboard, optional Langfuse
   config.py       settings
   db.py           SQLite helper
-app.py            Streamlit chat UI with a live store view
+sim/
+  make_tasks.py   writes the 31 test scenarios
+  user.py         LLM simulated customer
+  runner.py       runs tasks x k trials in parallel
+  grader.py       database diff + judge model for assertions
+  report.py       pass^k math and the report
+app.py            Streamlit chat UI with a live store view and eval tab
 chat_cli.py       terminal chat
-tests/            rule, action, search and end-to-end tests, no API key needed
+tests/            tests that need no API key
 ```
 
 ## Run it
@@ -55,6 +61,34 @@ Demo customers (verify with email and zip):
 | Dan Brooks | dan.brooks@example.com | 98103 | address change, tee exchange |
 | Lena Park | lena.park@example.com | 30307 | return on exactly day 30 |
 | Sam Ortiz | sam.ortiz@example.com | 02139 | damaged $249 item |
+
+## Run the evals
+
+The eval harness runs simulated customers (polite, confused, pushy and adversarial) against the agent and grades each conversation on the final database state. This follows the tau bench method from Sierra.
+
+```bash
+python -m sim.runner --suite smoke --k 2     # 11 tasks x 2, cheap, about $0.20 to $0.50
+python -m sim.runner --k 4                   # 31 tasks x 4, the real numbers, a few dollars
+python -m sim.runner --k 4 --rules off       # ablation: rules only in the prompt
+```
+
+Each run writes `runs/<run_id>/report.md`, `report.json` and one JSON file per trial with the full transcript, tool calls, database diff and judge reasons. The Streamlit app shows reports in its Eval tab.
+
+### How grading works
+
+1. Copy the clean store. Replay the task's correct actions with plain code. That is the expected database.
+2. Compare the agent's database to it on the rows that matter (orders, items, stock, returns, exchanges).
+3. Check escalation when the task says the agent must or must not hand off.
+4. A judge model checks a few assertions the database cannot show, like "explained the 30 day rule".
+5. A trial passes only if all of that passes. pass^k counts a task only if all k trials passed.
+
+### The improvement loop
+
+1. Run `--k 4`. Write down pass^1 and pass^4. This is your baseline.
+2. Read every failure in `report.md`. Put each one in a bucket (skipped confirmation, wrong tool use, policy slip, gave up early, simulator mistake).
+3. Fix the top two buckets. Prefer fixes in tools and error messages over longer prompts.
+4. Turn each fixed failure into a task in `sim/tasks/regression/` (edit `sim/make_tasks.py`, then `python -m sim.make_tasks`).
+5. Rerun. Write down the new numbers.
 
 ## Try the MCP server
 
