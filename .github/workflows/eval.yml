@@ -1,0 +1,52 @@
+name: tests and eval gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m data.seed
+      - run: python -m pytest -q   # no API key needed
+
+  eval-gate:
+    # Runs the smoke suite against real models and blocks the PR if reliability drops.
+    # Needs the OPENAI_API_KEY repo secret. Skipped on forks and when the secret is missing.
+    needs: tests
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check secret
+        id: key
+        run: echo "present=${{ secrets.OPENAI_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+      - run: python -m data.seed
+        if: steps.key.outputs.present == 'true'
+      - name: Smoke eval
+        if: steps.key.outputs.present == 'true'
+        run: python -m sim.runner --suite smoke --k 2 --run-id ci
+      - name: Gate
+        if: steps.key.outputs.present == 'true'
+        run: python -m sim.gate --report runs/ci/report.json
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: eval-report
+          path: runs/ci/

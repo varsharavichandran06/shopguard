@@ -1,4 +1,4 @@
-.PHONY: install seed test chat app eval smoke ablation docker
+.PHONY: install seed test chat app eval smoke ablation retrieval gate release docker
 
 install:
 	python -m pip install -r requirements.txt
@@ -23,6 +23,9 @@ smoke:
 
 ablation:
 	python -m sim.runner --k 4 --rules off
+
+retrieval:
+	python -m sim.retrieval_eval
 
 docker:
 	docker build -t shopguard . && docker run --rm -p 8501:8501 --env-file .env shopguard
