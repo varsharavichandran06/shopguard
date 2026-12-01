@@ -38,6 +38,16 @@ def test_order_list_shows_returned_items(db):
     assert order_row(A.get_user_orders(db, s), "W1042")["returned_items"] == 0  # other order untouched
 
 
+def test_order_list_names_the_items(db):
+    s = login(db, **MAYA)
+    orders = {o["id"]: o for o in A.get_user_orders(db, s)}
+    jacket = orders["W1043"]["products"][0]
+    assert (jacket["name"], jacket["size"], jacket["color"], jacket["price_cents"]) == ("Rain Jacket", "M", "navy", 8900)
+    assert orders["W1042"]["products"][0]["name"] == "Trail Running Shoes"
+    A.return_items(db, s, "W1043", ["W1043-1"], "original_payment")
+    assert {o["id"]: o for o in A.get_user_orders(db, s)}["W1043"]["products"][0]["status"] == "returned"
+
+
 def test_order_list_shows_exchanged_items(db):
     s = login(db, **DAN)
     A.exchange_item(db, s, "W1071", "W1071-1", "P300-L")

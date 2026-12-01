@@ -165,6 +165,14 @@ if not os.environ.get("OPENAI_API_KEY"):
     st.error("Set OPENAI_API_KEY in .env (local) or in the app's Secrets (Streamlit Cloud).")
     st.stop()
 
+blocked = (
+    st.session_state.escalated
+    or st.session_state.turns >= MAX_TURNS_PER_SESSION
+    or budget_left() <= 0
+)
+# Outside the tabs, so Streamlit pins it to the bottom of the page instead of the top of a tab.
+prompt = st.chat_input("Message ShopGuard", disabled=blocked)
+
 chat_tab, store_tab, eval_tab = st.tabs(["💬 Chat", "🗄️ Store state", "📊 Eval report"])
 
 # ---------- chat ----------
@@ -180,12 +188,6 @@ with chat_tab:
     if st.session_state.escalated:
         st.info("This chat was handed off to a human teammate. Start a new conversation to try again.")
 
-    blocked = (
-        st.session_state.escalated
-        or st.session_state.turns >= MAX_TURNS_PER_SESSION
-        or budget_left() <= 0
-    )
-    prompt = st.chat_input("Message ShopGuard", disabled=blocked)
     if prompt:
         prompt = prompt[:2000]  # cost control on input length
         st.session_state.messages.append({"role": "user", "text": prompt})
@@ -207,6 +209,16 @@ with chat_tab:
                 {"role": "assistant", "text": turn.reply, "tool_calls": turn.tool_calls, "guardrail": turn.guardrail}
             )
             st.rerun()
+
+    # Streamlit reruns the whole script after each message, which resets the scroll to the top.
+    # Scroll the newest message back into view.
+    st.iframe(
+        """<script>
+        const msgs = window.parent.document.querySelectorAll('[data-testid="stChatMessage"]');
+        if (msgs.length) msgs[msgs.length - 1].scrollIntoView({block: "end"});
+        </script>""",
+        height=1,
+    )
 
 # ---------- store state ----------
 with store_tab:

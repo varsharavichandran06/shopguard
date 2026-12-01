@@ -2,7 +2,7 @@
 
     python -m sim.release --report runs/<id>/report.json
 
-Copies Sierra's "immutable agent release" idea at small scale: model versions, a hash of
+An "immutable agent release" at small scale: model versions, a hash of
 the prompts, a hash of the policy docs and tools, and the eval numbers, in one file.
 """
 import argparse

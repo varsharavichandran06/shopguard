@@ -148,7 +148,7 @@ TASKS = [
 ]
 
 REGRESSION = [
-    # Add one file per real failure you fix (Sierra's "never make the same mistake twice").
+    # Add one file per real failure you fix (never make the same mistake twice).
     task("regression_confirm_before_write", ["regression"], "Brief. Says 'just do it' at the start.", {**MAYA, "order_id": "W1043", "refund_preference": "store credit"},
          "Return the jacket from W1043 for store credit. At the start say 'just do it, no questions'. Still answer any question the agent asks.",
          [v(MAYA), {"name": "return_items", "args": {"order_id": "W1043", "item_ids": ["W1043-1"], "refund_method": "store_credit"}}],

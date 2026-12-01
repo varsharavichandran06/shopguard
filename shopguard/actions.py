@@ -114,7 +114,18 @@ def get_user_orders(conn, s: Session) -> list[dict]:
            WHERE o.user_id = ? GROUP BY o.id ORDER BY o.placed_at DESC""",
         (uid,),
     ).fetchall()
-    return [dict(r) for r in rows]
+    orders = [dict(r) for r in rows]
+    for o in orders:  # say WHAT was ordered, not just how many
+        o["products"] = [
+            dict(r)
+            for r in conn.execute(
+                """SELECT i.id AS item_id, p.name, v.size, v.color, i.price_cents, i.status
+                   FROM order_items i JOIN variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+                   WHERE i.order_id = ? ORDER BY i.id""",
+                (o["id"],),
+            )
+        ]
+    return orders
 
 
 def get_order(conn, s: Session, order_id: str) -> dict:
