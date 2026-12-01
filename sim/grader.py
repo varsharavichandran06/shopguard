@@ -21,6 +21,7 @@ ABBREV = {"street": "st", "avenue": "ave", "road": "rd", "boulevard": "blvd", "n
 
 def norm_address(a: str) -> str:
     a = a.lower()
+    a = re.sub(r"(usa|united states)", " ", a)  # "..., USA" is the same address
     for long, short in ABBREV.items():
         a = re.sub(rf"\b{long}\b", short, a)
     a = re.sub(r"[^a-z0-9 ]", " ", a)

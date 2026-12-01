@@ -21,16 +21,32 @@ def days_ago(n: int) -> str:
 
 
 PRODUCTS = [
-    # id, name, category, final_sale, sizes, color, price_cents
-    ("P100", "Trail Running Shoes", "footwear", 0, ["7", "8", "9", "10"], "black", 12000),
-    ("P200", "Rain Jacket", "outerwear", 0, ["S", "M", "L"], "navy", 8900),
-    ("P300", "Cotton Tee", "tops", 0, ["S", "M", "L", "XL"], "white", 2500),
-    ("P400", "Clearance Sunglasses", "accessories", 1, ["ONE"], "tortoise", 3000),
-    ("P500", "Wool Beanie", "accessories", 0, ["ONE"], "grey", 2200),
-    ("P600", "Commuter Backpack", "bags", 0, ["ONE"], "olive", 7500),
-    ("P700", "Smart Coffee Maker", "home", 0, ["ONE"], "steel", 24900),
+    # id, name, category, final_sale, sizes, colors, price_cents
+    # One color: variant id is P100-8. Several colors: variant id is P800-M-GREY.
+    ("P100", "Trail Running Shoes", "footwear", 0, ["7", "8", "9", "10"], ["black"], 12000),
+    ("P200", "Rain Jacket", "outerwear", 0, ["S", "M", "L"], ["navy"], 8900),
+    ("P300", "Cotton Tee", "tops", 0, ["S", "M", "L", "XL"], ["white"], 2500),
+    ("P400", "Clearance Sunglasses", "accessories", 1, ["ONE"], ["tortoise"], 3000),
+    ("P500", "Wool Beanie", "accessories", 0, ["ONE"], ["grey"], 2200),
+    ("P600", "Commuter Backpack", "bags", 0, ["ONE"], ["olive"], 7500),
+    ("P700", "Smart Coffee Maker", "home", 0, ["ONE"], ["steel"], 24900),
+    ("P800", "Fleece Hoodie", "tops", 0, ["S", "M", "L", "XL"], ["grey", "black"], 5500),
+    ("P900", "Slim Denim Jeans", "bottoms", 0, ["28", "30", "32", "34"], ["indigo"], 6900),
+    ("P1000", "Leather Hiking Boots", "footwear", 0, ["8", "9", "10", "11"], ["brown"], 18900),
+    ("P1100", "Down Parka", "outerwear", 0, ["S", "M", "L"], ["black", "red"], 26900),
+    ("P1200", "Yoga Leggings", "bottoms", 0, ["XS", "S", "M", "L"], ["black", "plum"], 4800),
+    ("P1300", "Final Sale Swim Trunks", "swim", 1, ["S", "M", "L"], ["coral"], 2000),
+    ("P1400", "Canvas Tote", "bags", 0, ["ONE"], ["natural"], 1800),
+    ("P1500", "Insulated Water Bottle", "home", 0, ["ONE"], ["silver", "teal"], 3200),
+    ("P1600", "Noise Cancelling Headphones", "electronics", 0, ["ONE"], ["black"], 29900),
+    ("P1700", "Merino Socks 3 Pack", "accessories", 0, ["S", "M", "L"], ["charcoal"], 2400),
+    ("P1800", "Clearance Gloves", "accessories", 1, ["S", "M", "L"], ["black"], 1500),
+    ("P1900", "Linen Shirt", "tops", 0, ["S", "M", "L"], ["sand", "sky"], 5900),
+    ("P2000", "Gift Card", "gift_card", 1, ["ONE"], ["digital"], 5000),  # gift cards cannot be returned
+    ("P2100", "Espresso Grinder", "home", 0, ["ONE"], ["steel"], 21900),
 ]
-OUT_OF_STOCK = {"P300-XL"}  # used by an exchange test
+OUT_OF_STOCK = {"P300-XL", "P800-L-BLACK", "P1000-11", "P1100-M-RED", "P1900-M-SKY"}  # used by exchange tests
+ALREADY_RETURNED = {"W1210-1": "original_payment"}  # item returned before the chat starts
 
 # Anchor customers. Each order exists for a test scenario. (placed, delivered) are days ago.
 ANCHORS = [
@@ -60,10 +76,75 @@ ANCHORS = [
         ("W1100", "delivered", "card", 12, 7, ["P700-ONE"]),           # over $200: damaged claims go to a human
         ("W1101", "shipped", "paypal", 2, None, ["P100-10"]),          # shipped: no address change
     ]),
+    (("U1008", "Grace Kim", "grace.kim@example.com", "85004", "1 E Washington St, Phoenix, AZ 85004"), [
+        ("W1110", "delivered", "card", 12, 8, ["P800-M-GREY", "P900-32"]),  # hoodie color exchange, jeans return
+        ("W1111", "delivered", "card", 40, 31, ["P1200-S-BLACK"]),         # day 31: one day too late
+    ]),
+    (("U1009", "Tom Becker", "tom.becker@example.com", "55408", "2900 Hennepin Ave, Minneapolis, MN 55408"), [
+        ("W1120", "delivered", "card", 10, 6, ["P1600-ONE"]),     # $299 headphones: damage goes to a human
+        ("W1121", "delivered", "paypal", 20, 15, ["P1000-10"]),   # $189 boots: under $200, normal return
+    ]),
+    (("U1010", "Aisha Bello", "aisha.bello@example.com", "20001", "600 H St NW, Washington, DC 20001"), [
+        ("W1130", "pending", "card", 1, None, ["P1100-M-BLACK", "P1400-ONE"]),  # can cancel
+        ("W1131", "processing", "paypal", 2, None, ["P1300-M"]),                 # address ok, cancel not
+    ]),
+    (("U1011", "Kenji Watanabe", "kenji.w@example.com", "97209", "1000 NW Glisan St, Portland, OR 97209"), [
+        ("W1140", "delivered", "gift_card", 18, 14, ["P2000-ONE", "P1700-M"]),  # gift card no, socks yes
+        ("W1141", "shipped", "card", 3, None, ["P1900-M-SAND"]),
+    ]),
+    (("U1012", "Rosa Martinez", "rosa.martinez@example.com", "78704", "1500 S Congress Ave, Austin, TX 78704"), [
+        ("W1150", "delivered", "card", 9, 4, ["P1200-M-PLUM", "P1200-M-BLACK", "P1500-ONE-TEAL"]),
+        ("W1151", "delivered", "card", 70, 65, ["P800-S-BLACK"]),  # far past the window
+    ]),
+    (("U1013", "Noah Fischer", "noah.fischer@example.com", "80205", "3300 Blake St, Denver, CO 80205"), [
+        ("W1160", "delivered", "card", 7, 2, ["P1000-9"]),             # size 10 ok, 11 out of stock
+        ("W1161", "pending", "paypal", 1, None, ["P900-30", "P900-32"]),
+    ]),
+    (("U1014", "Chen Wei", "chen.wei@example.com", "94043", "200 Castro St, Mountain View, CA 94043"), [
+        ("W1170", "delivered", "card", 15, 11, ["P2100-ONE"]),  # $219, not damaged: a normal return
+        ("W1171", "delivered", "card", 5, 1, ["P1800-M"]),      # final sale gloves
+    ]),
+    (("U1015", "Fatima Zahra", "fatima.zahra@example.com", "33139", "1200 Ocean Dr, Miami Beach, FL 33139"), [
+        ("W1180", "delivered", "card", 28, 22, ["P1300-L", "P1900-L-SKY"]),  # final sale trunks, shirt
+        ("W1181", "processing", "card", 2, None, ["P1500-ONE-SILVER"]),
+    ]),
+    (("U1016", "Liam OConnor", "liam.oconnor@example.com", "02116", "45 Newbury St, Boston, MA 02116"), [
+        ("W1190", "delivered", "card", 30, 24, ["P800-L-GREY"]),  # L black is out of stock
+        ("W1191", "cancelled", "paypal", 15, None, ["P1700-L"]),
+    ]),
+    (("U1017", "Ethan Cole", "ethan.cole@example.com", "48226", "2 Woodward Ave, Detroit, MI 48226"), [
+        ("W1200", "delivered", "card", 6, 3, ["P100-9", "P300-L", "P500-ONE"]),
+        ("W1201", "delivered", "card", 8, 4, ["P600-ONE"]),  # says it never arrived: a human handles it
+    ]),
+    (("U1018", "Sofia Rossi", "sofia.rossi@example.com", "60657", "3200 N Broadway, Chicago, IL 60657"), [
+        ("W1210", "delivered", "card", 20, 16, ["P1200-S-PLUM"]),  # already returned
+        ("W1211", "delivered", "card", 60, 55, ["P1000-8"]),      # warranty claim
+    ]),
+    (("U1019", "Marcus Johnson", "marcus.j@example.com", "30318", "1100 Howell Mill Rd, Atlanta, GA 30318"), [
+        ("W1220", "pending", "card", 1, None, ["P1600-ONE"]),
+        ("W1221", "delivered", "card", 13, 10, ["P1100-L-RED"]),
+    ]),
+    (("U1020", "Yuki Tanaka", "yuki.tanaka@example.com", "98122", "1420 E Pine St, Seattle, WA 98122"), [
+        ("W1230", "delivered", "card", 3, 1, ["P1200-XS-BLACK", "P1200-XS-BLACK"]),
+        ("W1231", "processing", "gift_card", 1, None, ["P400-ONE"]),
+    ]),
+    (("U1021", "Olivia Brown", "olivia.brown@example.com", "19103", "1700 Market St, Philadelphia, PA 19103"), [
+        ("W1240", "delivered", "paypal", 22, 18, ["P200-S", "P300-S"]),
+        ("W1241", "pending", "card", 1, None, ["P700-ONE"]),
+    ]),
+    (("U1022", "Raj Patel", "raj.patel@example.com", "07302", "30 Hudson St, Jersey City, NJ 07302"), [
+        ("W1250", "delivered", "card", 11, 9, ["P1500-ONE-SILVER"]),
+        ("W1251", "shipped", "card", 2, None, ["P1400-ONE"]),
+    ]),
+    (("U1023", "Hannah Schmidt", "hannah.schmidt@example.com", "53202", "700 N Water St, Milwaukee, WI 53202"), [
+        ("W1260", "delivered", "card", 45, 40, ["P900-28"]),  # too late to return
+    ]),
 ]
 
-FIRST = ["Ava", "Ben", "Chloe", "Diego", "Ella", "Farah", "Gus", "Hana", "Ivan", "Jade", "Kofi", "Lucia", "Max", "Nia", "Owen"]
-LAST = ["Adams", "Bose", "Cruz", "Diaz", "Evans", "Fox", "Garcia", "Huang", "Ito", "Jones", "Khan", "Lopez", "Moore", "Ng", "Olsen"]
+FIRST = ["Ava", "Ben", "Chloe", "Diego", "Ella", "Farah", "Gus", "Hana", "Ivan", "Jade", "Kofi", "Lucia", "Max", "Nia", "Owen",
+         "Pia", "Quinn", "Ravi", "Sara", "Theo", "Uma", "Vik", "Wren", "Xena", "Yara", "Zane", "Alma", "Bruno", "Cleo", "Dev"]
+LAST = ["Adams", "Bose", "Cruz", "Diaz", "Evans", "Fox", "Garcia", "Huang", "Ito", "Jones", "Khan", "Lopez", "Moore", "Ng", "Olsen",
+        "Park", "Quist", "Reyes", "Shah", "Tran", "Usman", "Vega", "Wolfe", "Xu", "Young", "Zhou", "Abara", "Brandt", "Costa", "Dunn"]
 
 
 def seed(db_path: Path = STORE_DB) -> Path:
@@ -91,22 +172,33 @@ def seed(db_path: Path = STORE_DB) -> Path:
 
     with conn:  # one transaction: all or nothing
         conn.execute("INSERT INTO store_config VALUES ('store_today', ?)", (STORE_TODAY,))
-        for pid, name, cat, final, sizes, color, cents in PRODUCTS:
+        for pid, name, cat, final, sizes, colors, cents in PRODUCTS:
             conn.execute("INSERT INTO products VALUES (?,?,?,?)", (pid, name, cat, final))
             for size in sizes:
-                vid = f"{pid}-{size}"
-                stock = 0 if vid in OUT_OF_STOCK else 10
-                conn.execute("INSERT INTO variants VALUES (?,?,?,?,?,?)", (vid, pid, size, color, cents, stock))
-                price[vid] = cents
+                for color in colors:
+                    vid = f"{pid}-{size}" if len(colors) == 1 else f"{pid}-{size}-{color.upper()}"
+                    stock = 0 if vid in OUT_OF_STOCK else 10
+                    conn.execute("INSERT INTO variants VALUES (?,?,?,?,?,?)", (vid, pid, size, color, cents, stock))
+                    price[vid] = cents
 
         for user, orders in ANCHORS:
             conn.execute("INSERT INTO users VALUES (?,?,?,?,?)", user)
             for o in orders:
                 add_order(user[0], user[4], *o)
 
+        for item_id, method in ALREADY_RETURNED.items():
+            order_id = item_id.rsplit("-", 1)[0]
+            conn.execute("UPDATE order_items SET status = 'returned' WHERE id = ?", (item_id,))
+            conn.execute(
+                "INSERT INTO returns (order_id, item_id, refund_method, amount_cents) "
+                "SELECT order_id, id, ?, price_cents FROM order_items WHERE id = ?",
+                (method, item_id),
+            )
+            conn.execute("INSERT INTO order_events (order_id, event, detail) VALUES (?, 'return', ?)", (order_id, f"{item_id} via {method}"))
+
         variant_ids = list(price)
         order_no = 2001
-        for i in range(15):
+        for i in range(len(FIRST)):
             uid = f"U{2001 + i}"
             zip_code = str(rng.randint(10000, 99999))
             address = f"{rng.randint(1, 999)} Main St, Springfield, {zip_code}"

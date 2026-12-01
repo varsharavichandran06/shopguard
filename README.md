@@ -52,7 +52,7 @@ pass^k is the stricter and more honest number for customer support. A customer d
 
 ## Results
 
-Latest full run: 31 scenarios, 4 trials each (124 conversations), no errors.
+The suite has 86 scenarios across 23 test customers and 21 products. The numbers below are from the last full run, on the first 31 of them, 4 trials each (124 conversations), with no errors. They will be updated after a run on all 86.
 
 | Measure | Result |
 | --- | --- |
@@ -65,7 +65,7 @@ Latest full run: 31 scenarios, 4 trials each (124 conversations), no errors.
 
 The weakest area is customers pushing for exceptions to policy, and the eval reports show exactly which conversations failed and why.
 
-The offline test suite (74 tests, no API key needed) covers the business rules, privacy, all or nothing writes, search and the grader.
+The offline test suite (81 tests, no API key needed) covers the business rules, privacy, all or nothing writes, search and the grader.
 
 ## What it makes easier
 
@@ -98,6 +98,6 @@ streamlit run app.py
 
 ## Limits
 
-- 31 scenarios is a small suite, so read the numbers with that in mind.
+- 86 scenarios is still a modest suite, so read the numbers with that in mind.
 - The simulated customer makes mistakes of its own, which can count against the agent.
 - It runs against a mock store, not a real retailer's systems.

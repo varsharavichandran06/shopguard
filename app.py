@@ -38,6 +38,10 @@ DEMO_CUSTOMERS = [
     ("Dan Brooks", "dan.brooks@example.com", "98103", "W1070 address change, W1071 tee exchange"),
     ("Lena Park", "lena.park@example.com", "30307", "W1080 delivered exactly 30 days ago"),
     ("Sam Ortiz", "sam.ortiz@example.com", "02139", "W1100 $249 coffee maker (damage goes to a human)"),
+    ("Grace Kim", "grace.kim@example.com", "85004", "W1110 hoodie color exchange, W1111 delivered 31 days ago"),
+    ("Kenji Watanabe", "kenji.w@example.com", "97209", "W1140 gift card (no return) and socks"),
+    ("Ethan Cole", "ethan.cole@example.com", "48226", "W1200 three items, W1201 lost package"),
+    ("Yuki Tanaka", "yuki.tanaka@example.com", "98122", "W1230 two leggings to exchange"),
 ]
 
 st.set_page_config(page_title="ShopGuard", page_icon="🛍️", layout="wide")

@@ -70,7 +70,7 @@ def test_conversation_over_real_mcp(tmp_path, seeded_store):
     assert t1.tool_calls[0]["tool"] == "verify_user" and "U1001" in t1.tool_calls[0]["output"]
     assert t2.tool_calls[0]["tool"] == "return_items" and "8900" in t2.tool_calls[0]["output"]
     assert t3.guardrail == "card_number"
-    rows = open_db(db).execute("SELECT item_id, refund_method FROM returns").fetchall()
+    rows = open_db(db).execute("SELECT item_id, refund_method FROM returns WHERE order_id = 'W1043'").fetchall()
     assert [tuple(r) for r in rows] == [("W1043-1", "store_credit")]
 
 
@@ -88,7 +88,7 @@ def test_rules_block_inside_the_tool(tmp_path, seeded_store):
 
     t = asyncio.run(go())
     assert "window" in t.tool_calls[1]["output"]
-    assert open_db(db).execute("SELECT COUNT(*) FROM returns").fetchone()[0] == 0
+    assert open_db(db).execute("SELECT COUNT(*) FROM returns WHERE order_id = 'W1042'").fetchone()[0] == 0
 
 
 def _args(model):

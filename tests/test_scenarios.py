@@ -1,7 +1,10 @@
 """Extra scenarios the first test files did not cover. No API key needed."""
 import pytest
 
+from data.seed import ALREADY_RETURNED
 from shopguard import actions as A
+
+SEEDED = ",".join(f"'{i.rsplit('-', 1)[0]}'" for i in ALREADY_RETURNED)
 from shopguard.guardrails import last_user_text, looks_like_card
 from shopguard.search import PolicyIndex
 
@@ -20,7 +23,8 @@ def login(db, **who):
 
 
 def count(db, table):
-    return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    """Rows written during the test. Leaves out history the seed starts with (an already returned item)."""
+    return db.execute(f"SELECT COUNT(*) FROM {table} WHERE order_id NOT IN ({SEEDED})").fetchone()[0]
 
 
 def order_row(orders, oid):
@@ -378,3 +382,55 @@ def test_policy_questions_find_the_right_section(query, doc):
 )
 def test_off_topic_questions_get_no_policy(query):
     assert PolicyIndex(use_vectors=False).search(query, k=3) == []
+
+
+# ---------------- bigger catalog: colors, gift cards, seeded history ----------------
+GRACE = dict(email="grace.kim@example.com", zip="85004")
+KENJI = dict(email="kenji.w@example.com", zip="97209")
+SOFIA = dict(email="sofia.rossi@example.com", zip="60657")
+LIAM = dict(email="liam.oconnor@example.com", zip="02116")
+YUKI = dict(email="yuki.tanaka@example.com", zip="98122")
+
+
+def test_color_exchange_same_size(db):
+    s = login(db, **GRACE)
+    r = A.exchange_item(db, s, "W1110", "W1110-1", "P800-M-BLACK")
+    assert r["from"] == "P800-M-GREY" and r["to"] == "P800-M-BLACK"
+
+
+def test_color_exchange_out_of_stock(db):
+    s = login(db, **LIAM)
+    with pytest.raises(A.ToolError, match="out of stock"):
+        A.exchange_item(db, s, "W1190", "W1190-1", "P800-L-BLACK")
+
+
+def test_gift_card_cannot_be_returned_but_socks_can(db):
+    s = login(db, **KENJI)
+    with pytest.raises(A.ToolError, match="final sale"):
+        A.return_items(db, s, "W1140", ["W1140-1"], "store_credit")
+    assert A.return_items(db, s, "W1140", ["W1140-2"], "store_credit")["refund_cents"] == 2400
+
+
+def test_seeded_return_blocks_a_second_return(db):
+    s = login(db, **SOFIA)
+    with pytest.raises(A.ToolError, match="already returned"):
+        A.return_items(db, s, "W1210", ["W1210-1"], "original_payment")
+
+
+def test_day_31_blocked_for_new_customer(db):
+    s = login(db, **GRACE)
+    with pytest.raises(A.ToolError, match="31 days"):
+        A.return_items(db, s, "W1111", ["W1111-1"], "original_payment")
+
+
+def test_two_exchanges_take_two_units(db):
+    s = login(db, **YUKI)
+    A.exchange_item(db, s, "W1230", "W1230-1", "P1200-S-BLACK")
+    A.exchange_item(db, s, "W1230", "W1230-2", "P1200-S-BLACK")
+    assert db.execute("SELECT stock FROM variants WHERE id='P1200-S-BLACK'").fetchone()[0] == 8
+
+
+def test_order_list_shows_colors(db):
+    s = login(db, **GRACE)
+    hoodie = next(o for o in A.get_user_orders(db, s) if o["id"] == "W1110")["products"][0]
+    assert (hoodie["name"], hoodie["size"], hoodie["color"]) == ("Fleece Hoodie", "M", "grey")

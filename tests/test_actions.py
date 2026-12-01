@@ -1,12 +1,16 @@
 import pytest
 
+from data.seed import ALREADY_RETURNED
 from shopguard import actions as A
+
+SEEDED = ",".join(f"'{i.rsplit('-', 1)[0]}'" for i in ALREADY_RETURNED)
 
 MAYA = dict(email="maya.lee@example.com", zip="94110")
 
 
 def count(db, table):
-    return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    """Rows written during the test. Leaves out history the seed starts with (an already returned item)."""
+    return db.execute(f"SELECT COUNT(*) FROM {table} WHERE order_id NOT IN ({SEEDED})").fetchone()[0]
 
 
 def test_blocks_before_verification(db):
