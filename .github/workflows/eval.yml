@@ -51,16 +51,22 @@ jobs:
           path: runs/ci/
 
   observability:
-    # Runs the 30 scripted cases against the real agent and writes release/observability.json.
-    # Fails the build if any case does not behave as expected. The app's Observability tab shows this result.
+    # Runs the 30 scripted cases against the real agent, then commits the results to the observability/
+    # folder of the branch that was pushed. The app's Observability tab shows that folder.
+    # The job still fails if any case fails, but the results are saved first so you can see why.
     # Needs the OPENAI_API_KEY repo secret. Add LANGFUSE_* secrets to send these traces to Langfuse too.
     needs: tests
     runs-on: ubuntu-latest
+    outputs:
+      ran: ${{ steps.key.outputs.present }}   # "true" only if the cases really ran (the OpenAI secret exists)
+    permissions:
+      contents: write   # lets the job commit observability/ back to the branch
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
-      LANGFUSE_HOST: ${{ secrets.LANGFUSE_HOST }}
+      LANGFUSE_HOST: ${{ secrets.LANGFUSE_HOST }}        # your region URL, for example https://us.cloud.langfuse.com
+      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_HOST }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -74,20 +80,44 @@ jobs:
       - name: Check secret
         id: key
         run: echo "present=${{ secrets.OPENAI_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Explain a missing secret
+        if: steps.key.outputs.present != 'true'
+        run: echo "::warning::OPENAI_API_KEY is not set as a repo secret, so the scripted cases were skipped and observability/ was not updated."
       - run: python -m data.seed
         if: steps.key.outputs.present == 'true'
       - name: Scripted cases
+        id: scripted
         if: steps.key.outputs.present == 'true'
-        run: python -m sim.scripted --out release/observability.json
+        continue-on-error: true   # save the results even when a case fails
+        run: python -m sim.scripted --out-dir observability
+      - name: Commit results to observability/
+        # Only on real pushes (not pull requests, which may come from forks). [skip ci] stops a loop.
+        if: always() && steps.key.outputs.present == 'true' && github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add observability
+          if git diff --cached --quiet; then
+            echo "No change in observability/"
+          else
+            git commit -m "observability: results for ${GITHUB_SHA::7} [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - uses: actions/upload-artifact@v4
         if: always() && steps.key.outputs.present == 'true'
         with:
           name: observability
-          path: release/observability.json
+          path: observability/
+      - name: Fail the build if any case failed
+        if: steps.scripted.outcome == 'failure'
+        run: |
+          echo "::error::One or more scripted cases failed. See observability/latest.json or the Observability tab."
+          exit 1
 
   build:
     # Builds the app image only if the tests passed and no scripted case failed.
-    # The image contains release/observability.json, so the deployed app shows this build's results.
+    # The image contains observability/, so the deployed app shows this build's results.
     needs: [tests, observability]
     if: always() && needs.tests.result == 'success' && needs.observability.result == 'success'
     runs-on: ubuntu-latest
@@ -97,5 +127,51 @@ jobs:
         continue-on-error: true   # no artifact when the OpenAI secret is missing
         with:
           name: observability
-          path: release/
+          path: observability/
       - run: docker build -t shopguard .
+
+  deploy:
+    # Deploys to Google Cloud Run. Only for pushes to main, only after the tests passed AND every scripted
+    # case passed (the cases must really have run). Skipped until the GCP_* repo variables are set.
+    # One-time setup: deploy/setup-gcp.ps1
+    needs: [tests, observability]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.tests.result == 'success' && needs.observability.result == 'success' &&
+      needs.observability.outputs.ran == 'true' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: deploy-cloud-run
+    permissions:
+      contents: read
+      id-token: write   # keyless login to Google Cloud (Workload Identity Federation)
+    env:
+      REGION: us-central1
+      SERVICE: shopguard
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main   # the newest main, which includes the results commit from the observability job
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: observability
+          path: observability/
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and push the image
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/shopguard/${SERVICE}:${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "${{ vars.GCP_PROJECT_ID }}"             --allow-unauthenticated --memory 1Gi --max-instances 1 --timeout 3600             --set-secrets "${{ vars.CLOUD_RUN_SECRETS || 'OPENAI_API_KEY=openai-api-key:latest' }}"
+      - name: Show the live URL
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "${{ vars.GCP_PROJECT_ID }}" --format 'value(status.url)')
+          echo "Deployed: $URL" | tee -a "$GITHUB_STEP_SUMMARY"

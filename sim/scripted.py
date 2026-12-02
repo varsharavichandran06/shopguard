@@ -1,8 +1,8 @@
-"""Run the scripted cases and write release/observability.json. Used by CI and shown in the Observability tab.
+"""Run the scripted cases and write observability/latest.json (plus a short history). Used by CI and shown in the Observability tab.
 
     python -m sim.scripted                         # all cases
     python -m sim.scripted --cases return_jacket_store_credit price_match_question
-    python -m sim.scripted --out release/observability.json
+    python -m sim.scripted --out-dir observability
 
 Exit code is 1 if any case fails, so CI can stop the build.
 """
@@ -224,10 +224,32 @@ def build_report(results: list[dict], sha: str) -> dict:
     }
 
 
+HISTORY_LIMIT = 30
+
+
+def save_report(report: dict, out_dir: Path) -> Path:
+    """Write latest.json (everything the tab shows) and append one line to history.json (a trend)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    latest = out_dir / "latest.json"
+    latest.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    hist_path = out_dir / "history.json"
+    try:
+        history = json.loads(hist_path.read_text(encoding="utf-8"))
+    except Exception:
+        history = []
+    m, s = report["meta"], report["summary"]
+    history.append({
+        "git_sha": m["git_sha"], "generated_at": m["generated_at"], "build": m["build"],
+        "passed": s["passed"], "cases": s["cases"], "warnings": s["warnings"], "cost_usd": s["total_cost_usd"],
+    })
+    hist_path.write_text(json.dumps(history[-HISTORY_LIMIT:], indent=2), encoding="utf-8")
+    return latest
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", nargs="*", help="only these case ids")
-    ap.add_argument("--out", default=str(config.RELEASE_DIR / "observability.json"))
+    ap.add_argument("--out-dir", default=str(config.OBSERVABILITY_DIR), help="folder for latest.json and history.json")
     ap.add_argument("--concurrency", type=int, default=4)
     args = ap.parse_args()
 
@@ -245,9 +267,7 @@ def main() -> int:
     results = asyncio.run(run_all(cases, run_dir, args.concurrency, sha))
     flush_tracing()
     report = build_report(results, sha)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    out = save_report(report, Path(args.out_dir))
     s = report["summary"]
     print(f"\n{s['passed']}/{s['cases']} cases passed, {s['warnings']} warning(s), ${s['total_cost_usd']}. Wrote {out}")
     return 0 if s["failed"] == 0 else 1

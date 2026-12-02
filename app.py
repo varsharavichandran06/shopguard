@@ -24,7 +24,7 @@ except Exception:
 
 from shopguard.agent import Conversation  # noqa: E402
 from shopguard import flow, tracegraph  # noqa: E402
-from shopguard.config import AGENT_MODEL, RELEASE_DIR, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
+from shopguard.config import AGENT_MODEL, OBSERVABILITY_DIR, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
 from shopguard.db import fresh_copy, open_db  # noqa: E402
 from shopguard.tracing import setup_tracing  # noqa: E402
 
@@ -177,7 +177,7 @@ def langfuse_url(session_id: str | None = None) -> str | None:
     """Link to the Langfuse UI. Needs LANGFUSE_PUBLIC_KEY. Set LANGFUSE_PROJECT_ID to deep link to a session."""
     if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
         return None
-    host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com").rstrip("/")
+    host = (os.environ.get("LANGFUSE_BASE_URL") or os.environ.get("LANGFUSE_HOST") or "https://cloud.langfuse.com").rstrip("/")
     project = os.environ.get("LANGFUSE_PROJECT_ID")
     if project and session_id:
         return f"{host}/project/{project}/sessions/{session_id}"
@@ -265,9 +265,13 @@ def render_harness() -> None:
 
 def render_observability() -> None:
     """Build results: scripted cases run in CI on every push. This tab only displays the last result."""
-    path = RELEASE_DIR / "observability.json"
+    path = OBSERVABILITY_DIR / "latest.json"
     if not path.exists():
-        st.info("No build results yet. CI writes `release/observability.json` on every push. To make one locally: `python -m sim.scripted`.")
+        st.info(
+            "No build results yet. On every push, CI runs the scripted cases and writes `observability/latest.json`, "
+            "which this tab shows. It needs the `OPENAI_API_KEY` repo secret, and you may need to `git pull` to get the new file. "
+            "To make one locally: `python -m sim.scripted`."
+        )
         with st.expander("How a test run is produced and graded"):
             st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
         return
@@ -283,6 +287,21 @@ def render_observability() -> None:
     c2.metric("Failed", summ["failed"])
     c3.metric("Warnings", summ["warnings"])
     c4.metric("Cost of this run", f"${summ['total_cost_usd']:.3f}")
+
+    hist_path = OBSERVABILITY_DIR / "history.json"
+    if hist_path.exists():
+        try:
+            history = json.loads(hist_path.read_text(encoding="utf-8"))
+        except Exception:
+            history = []
+        if len(history) > 1:
+            with st.expander(f"Recent builds ({len(history)})"):
+                st.dataframe(
+                    [{"": "✅" if h["build"] == "passed" else "❌", "commit": h["git_sha"][:7], "when": h["generated_at"],
+                      "passed": f"{h['passed']} / {h['cases']}", "warnings": h["warnings"], "cost": f"${h['cost_usd']:.3f}"}
+                     for h in reversed(history)],
+                    width="stretch", hide_index=True,
+                )
 
     groups = [{"": "✅" if v["cases"] == v["passed"] else "❌", "group": g, "cases": v["cases"], "passed": v["passed"]} for g, v in rep["groups"].items()]
     st.dataframe(groups, width="stretch", hide_index=True)

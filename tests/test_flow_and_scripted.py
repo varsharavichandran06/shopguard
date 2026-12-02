@@ -216,3 +216,18 @@ def test_store_credit_note_is_not_the_card_refund_wait(db):
     A.verify_user(db, s, email="maya.lee@example.com", zip="94110")
     note = A.return_items(db, s, "W1043", ["W1043-1"], "store_credit")["note"]
     assert "right away" in note and "5 to 7" not in note
+
+
+def test_save_report_writes_latest_and_a_trimmed_history(tmp_path):
+    import json
+
+    def report(sha):
+        r = {"id": "x", "group": "happy", "title": "t", "passed": True, "warnings": 0, "failed": 0, "seconds": 1, "cost_usd": 0.01}
+        return scripted.build_report([{**r, "id": CASES[0]["id"], "group": CASES[0]["group"]}], sha)
+
+    for i in range(scripted.HISTORY_LIMIT + 5):
+        scripted.save_report(report(f"sha{i:04d}"), tmp_path)
+    latest = json.loads((tmp_path / "latest.json").read_text())
+    history = json.loads((tmp_path / "history.json").read_text())
+    assert latest["meta"]["git_sha"] == f"sha{scripted.HISTORY_LIMIT + 4:04d}"
+    assert len(history) == scripted.HISTORY_LIMIT and history[-1]["git_sha"] == latest["meta"]["git_sha"]
