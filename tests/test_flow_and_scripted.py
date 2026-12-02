@@ -231,3 +231,22 @@ def test_save_report_writes_latest_and_a_trimmed_history(tmp_path):
     history = json.loads((tmp_path / "history.json").read_text())
     assert latest["meta"]["git_sha"] == f"sha{scripted.HISTORY_LIMIT + 4:04d}"
     assert len(history) == scripted.HISTORY_LIMIT and history[-1]["git_sha"] == latest["meta"]["git_sha"]
+
+
+def test_a_dead_injection_guard_is_flagged_not_silent():
+    t = turn("hello", "Hi, how can I help?", guardrail_reason="guard error: Error code: 404 - The model has been deprecated")
+    checks = flow.universal_checks([t])
+    assert "guard_health" in names(checks, "warn")
+    assert "guard_health" not in names(flow.universal_checks([turn("hello", "Hi!", guardrail_reason="Normal customer request.")]))
+
+
+def test_refund_timing_case_accepts_an_en_dash():
+    case = next(c for c in CASES if c["id"] == "refund_timing_question")
+    assert any(re.search(rx, "refunds take 5\u20137 business days") for rx in case["must_match"])
+    assert any(re.search(rx, "refunds take 5 to 7 business days") for rx in case["must_match"])
+
+
+def test_handoff_cases_include_the_customers_yes():
+    for cid in ("damaged_expensive_item", "lost_package"):
+        case = next(c for c in CASES if c["id"] == cid)
+        assert len(case["messages"]) == 2 and "transfer" in case["messages"][1]

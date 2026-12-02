@@ -131,6 +131,14 @@ def _extract_tool_calls(result) -> list[dict]:
     return calls
 
 
+def _guard_reason(result) -> str:
+    """What the input guardrail reported for a message it let through. Shows 'guard error: ...' when it failed open."""
+    try:
+        return str(result.input_guardrail_results[0].output.output_info.get("reason", ""))
+    except Exception:
+        return ""
+
+
 def _session_scope(session_id: str):
     """Group a conversation's traces under one Langfuse session. A no-op when Langfuse is not installed."""
     try:
@@ -213,6 +221,7 @@ class Conversation:
             reply=str(result.final_output or ""),
             tool_calls=_extract_tool_calls(result),
             escalated=self.escalated,
+            guardrail_reason=_guard_reason(result),
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             seconds=time.time() - start,

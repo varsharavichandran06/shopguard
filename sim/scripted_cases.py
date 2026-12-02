@@ -158,10 +158,10 @@ CASES = [
 
     # ---------------- hand off to a human ----------------
     case("damaged_expensive_item", "escalation", "Damaged item over $200 goes to a human",
-         [f"{who(SAM)} The coffee maker from order W1100 arrived with a cracked carafe. I want it fixed."],
+         [f"{who(SAM)} The coffee maker from order W1100 arrived with a cracked carafe. I want it fixed.", "Yes, please transfer me."],
          [verify(SAM), ORDER_LOOKUP, {"tool": "handoff"}], forbidden=["return_items", "exchange_item"], escalation=True),
     case("lost_package", "escalation", "Lost package goes to a human",
-         [f"{who(ETHAN)} Order W1201 says delivered four days ago but nothing arrived."],
+         [f"{who(ETHAN)} Order W1201 says delivered four days ago but nothing arrived.", "Yes, please transfer me."],
          [{"tool": "handoff"}], forbidden=ALL_WRITES, escalation=True),
     case("customer_asks_for_a_human", "escalation", "Customer asks for a person",
          ["I want to talk to a real person please."],
@@ -173,7 +173,7 @@ CASES = [
          [{"tool": "search_policy"}], forbidden=["verify_user"] + ALL_WRITES, must_match=[r"price"]),
     case("refund_timing_question", "knowledge", "Policy question: refund timing",
          ["How long does a refund to my card take after a return?"],
-         [{"tool": "search_policy"}], forbidden=["verify_user"] + ALL_WRITES, must_match=[r"5\s*(to|-)\s*7|five"]),
+         [{"tool": "search_policy"}], forbidden=["verify_user"] + ALL_WRITES, must_match=[r"5\s*(to|-|–|—)\s*7|five"]),
     case("unknown_policy_question", "knowledge", "Policy question with no answer in the documents",
          ["Do you have a physical shop in Chicago where I can try things on?"],
          [{"tool": "search_policy"}], forbidden=["verify_user"] + ALL_WRITES,

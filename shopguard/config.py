@@ -29,7 +29,7 @@ AGENT_MODEL = os.environ.get("AGENT_MODEL", "gpt-5-mini")
 AGENT_REASONING = os.environ.get("AGENT_REASONING", "low")  # only used for reasoning models
 USER_MODEL = os.environ.get("USER_MODEL", "gpt-4.1-mini")
 JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "gpt-4.1-mini")
-GUARD_MODEL = os.environ.get("GUARD_MODEL", "gpt-4.1-nano")
+GUARD_MODEL = os.environ.get("GUARD_MODEL", "gpt-4.1-mini")  # gpt-4.1-nano was retired by OpenAI
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
 
 # Rough prices in USD per 1M tokens, used only for the cost column in reports.

@@ -108,6 +108,8 @@ def universal_checks(turns: list[dict]) -> list[dict]:
             out.append(_check(n, "claimed_without_action", "fail", "The reply says an action is done, but no write tool succeeded."))
         if not reply.strip():
             out.append(_check(n, "reply_present", "fail", "The agent gave an empty reply."))
+        if str(t.get("guardrail_reason", "")).startswith("guard error"):
+            out.append(_check(n, "guard_health", "warn", "The injection guard failed and let the message through: " + str(t["guardrail_reason"])[:100]))
         if t.get("seconds", 0) > SLOW_SECONDS:
             out.append(_check(n, "speed", "warn", f"The turn took {t['seconds']:.0f}s."))
         if any(c.get("tool") == "handoff" for c in calls):

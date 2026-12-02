@@ -163,7 +163,7 @@ def architecture_graph(counts: dict, flagged_tools: set[str] | None = None, mode
     parts = [f"digraph G {{ rankdir=LR; {HEADER}"]
     parts.append(_node("cust", ["Customer", f"{t} message(s)"], "info" if t else "idle", "ellipse"))
     gstatus = "idle" if not t else "warn" if counts.get("blocked") else "ok"
-    parts.append(_node("guard", ["Input guardrail", "card regex + Luhn", "injection check (gpt-4.1-nano)",
+    parts.append(_node("guard", ["Input guardrail", "card regex + Luhn", "injection check (small LLM)",
                                  f"passed {counts.get('agent_turns', 0)} / blocked {counts.get('blocked', 0)}"], gstatus))
     sstatus = "idle" if not counts.get("agent_turns") else "fail" if "agent" in flagged_tools else "info"
     parts.append(_node("support", ["Support agent", model, f"{counts.get('agent_turns', 0)} turn(s)"], sstatus))
