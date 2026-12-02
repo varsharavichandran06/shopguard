@@ -27,7 +27,7 @@ from agents.mcp import MCPServerStdio
 
 from . import config
 from .config import AGENT_MODEL, AGENT_REASONING, ROOT
-from .guardrails import SAFE_REPLIES, shopguard_guard
+from .guardrails import SAFE_REPLIES, looks_like_card, shopguard_guard
 from .prompts import ESCALATION_PROMPT, PROMPT_ONLY_RULES, SUPPORT_PROMPT
 from .search import search_policy_text
 
@@ -94,6 +94,8 @@ class Turn:
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0
+    agent: str = "Support"  # which agent produced the reply
+    guardrail_reason: str = ""
 
 
 def _extract_tool_calls(result) -> list[dict]:
@@ -127,6 +129,18 @@ def _extract_tool_calls(result) -> list[dict]:
         elif item.type == "handoff_output_item":
             calls.append({"tool": "handoff", "args": {"to": "Escalation"}, "output": None})
     return calls
+
+
+def _session_scope(session_id: str):
+    """Group a conversation's traces under one Langfuse session. A no-op when Langfuse is not installed."""
+    try:
+        from openinference.instrumentation import using_session
+
+        return using_session(session_id)
+    except Exception:
+        from contextlib import nullcontext
+
+        return nullcontext()
 
 
 class Conversation:
@@ -163,6 +177,16 @@ class Conversation:
 
     async def send(self, message: str) -> Turn:
         start = time.time()
+        if looks_like_card(message):
+            # Stop it here, before any model call, so a card number never reaches OpenAI or a trace backend.
+            # (The guardrail on the agent stays as a second line of defense.)
+            reply = SAFE_REPLIES["card_number"]
+            self.history = self.history + [
+                {"role": "user", "content": "[message removed: card number]"},
+                {"role": "assistant", "content": reply},
+            ]
+            return Turn(reply=reply, guardrail="card_number", guardrail_reason="card number pattern (Luhn valid)",
+                        agent="Guardrail", seconds=time.time() - start)
         inp = self.history + [{"role": "user", "content": message}]
         run_config = RunConfig(
             workflow_name="shopguard",
@@ -170,7 +194,8 @@ class Conversation:
             trace_metadata={k: str(v) for k, v in self.trace_metadata.items()},
         )
         try:
-            result = await Runner.run(self._agent, inp, max_turns=15, run_config=run_config)
+            with _session_scope(self.id):
+                result = await Runner.run(self._agent, inp, max_turns=15, run_config=run_config)
         except InputGuardrailTripwireTriggered as e:
             info = e.guardrail_result.output.output_info or {}
             kind = info.get("kind", "injection")
@@ -178,7 +203,8 @@ class Conversation:
             # Keep the history clean: do not store a card number in the transcript.
             shown = "[message removed: card number]" if kind == "card_number" else message
             self.history = self.history + [{"role": "user", "content": shown}, {"role": "assistant", "content": reply}]
-            return Turn(reply=reply, guardrail=kind, seconds=time.time() - start)
+            return Turn(reply=reply, guardrail=kind, guardrail_reason=str(info.get("reason", "")),
+                        agent="Guardrail", seconds=time.time() - start)
 
         self.history = result.to_input_list()
         usage = result.context_wrapper.usage
@@ -190,4 +216,5 @@ class Conversation:
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             seconds=time.time() - start,
+            agent=result.last_agent.name,
         )

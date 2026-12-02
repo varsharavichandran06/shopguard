@@ -13,6 +13,18 @@ import os
 _done = False
 
 
+def flush_tracing() -> None:
+    """Send any buffered Langfuse data now. Short scripts call this before they exit."""
+    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return
+    try:
+        from langfuse import get_client
+
+        get_client().flush()
+    except Exception:
+        pass
+
+
 def setup_tracing() -> str:
     global _done
     if _done:

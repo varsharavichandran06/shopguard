@@ -1,4 +1,4 @@
-.PHONY: install seed test chat app eval smoke ablation retrieval gate release docker
+.PHONY: install seed test chat app eval observe smoke ablation retrieval gate release docker
 
 install:
 	python -m pip install -r requirements.txt
@@ -17,6 +17,9 @@ app:
 
 eval:
 	python -m sim.runner --k 4
+
+observe:
+	python -m sim.scripted
 
 smoke:
 	python -m sim.runner --suite smoke --k 2

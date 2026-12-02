@@ -186,7 +186,8 @@ def return_items(conn, s: Session, order_id: str, item_ids: list[str], refund_me
         "returned": [i["id"] for i in items],
         "refund_cents": sum(i["price_cents"] for i in items),
         "refund_method": refund_method,
-        "note": "Refunds take 5 to 7 business days.",
+        "note": ("Store credit is available right away." if refund_method == "store_credit"
+                 else "Refunds to the original payment method take 5 to 7 business days."),
     }
 
 

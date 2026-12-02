@@ -23,7 +23,8 @@ except Exception:
     pass
 
 from shopguard.agent import Conversation  # noqa: E402
-from shopguard.config import AGENT_MODEL, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
+from shopguard import flow, tracegraph  # noqa: E402
+from shopguard.config import AGENT_MODEL, RELEASE_DIR, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
 from shopguard.db import fresh_copy, open_db  # noqa: E402
 from shopguard.tracing import setup_tracing  # noqa: E402
 
@@ -101,6 +102,7 @@ def new_conversation() -> None:
     st.session_state.turns = 0
     st.session_state.escalated = False
     st.session_state.tokens = [0, 0]
+    st.session_state.trace = []  # one dict per turn, read by the Harness tab
 
 
 def budget_left() -> int:
@@ -149,18 +151,6 @@ def run_turn(message: str):
     return turn
 
 
-def render_tool_calls(calls: list[dict]) -> None:
-    if not calls:
-        return
-    with st.expander(f"🔧 {len(calls)} tool call(s)", expanded=False):
-        for c in calls:
-            out = c.get("output") or ""
-            icon = "❌" if out.startswith("ERROR") else "✅"
-            st.markdown(f"{icon} **{c['tool']}** `{json.dumps(c.get('args'))}`")
-            if out:
-                st.code(out[:800], language="json")
-
-
 @st.dialog("Eval report", width="large")
 def eval_dialog() -> None:
     reports = sorted(RUNS_DIR.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True) if RUNS_DIR.exists() else []
@@ -181,6 +171,163 @@ def eval_dialog() -> None:
     if md.exists():
         with st.expander("Full report"):
             st.markdown(md.read_text())
+
+
+def langfuse_url(session_id: str | None = None) -> str | None:
+    """Link to the Langfuse UI. Needs LANGFUSE_PUBLIC_KEY. Set LANGFUSE_PROJECT_ID to deep link to a session."""
+    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return None
+    host = os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com").rstrip("/")
+    project = os.environ.get("LANGFUSE_PROJECT_ID")
+    if project and session_id:
+        return f"{host}/project/{project}/sessions/{session_id}"
+    return f"{host}/project/{project}/traces" if project else host
+
+
+LEVEL_ICON = {"ok": "✅", "info": "ℹ️", "warn": "⚠️", "fail": "❌"}
+
+
+def checks_table(checks: list[dict]) -> None:
+    rows = [{"": LEVEL_ICON[c["level"]], "turn": c["turn"], "check": c["name"], "what happened": c["detail"]} for c in checks]
+    st.dataframe(rows, width="stretch", hide_index=True)
+
+
+def banner(status: str, ok_text: str, warn_text: str, fail_text: str) -> None:
+    {"ok": st.success, "warn": st.warning, "fail": st.error}[status](
+        {"ok": ok_text, "warn": warn_text, "fail": fail_text}[status]
+    )
+
+
+def render_harness() -> None:
+    """The whole system for this chat, lighting up as it is used. Flags anything that looks wrong."""
+    trace = st.session_state.trace
+    checks = flow.universal_checks(trace)
+    summ = flow.summarize(checks)
+    counts = flow.session_counts(trace)
+
+    if not trace:
+        st.info("Send a message in the Chat tab. This view fills in live: every part of the system that was used lights up, and anything off is flagged.")
+    else:
+        banner(
+            summ["status"],
+            f"All checks passed across {counts['turns']} turn(s).",
+            f"{summ['warn']} warning(s) in this chat. See the flags below.",
+            f"{summ['fail']} problem(s) in this chat. See the flags below.",
+        )
+    flagged = set()
+    for c in checks:
+        if c["level"] == "fail":
+            flagged.add(c["detail"].split()[0] if c["name"] == "error_handled" else "agent")
+    st.graphviz_chart(tracegraph.architecture_graph(counts, flagged, AGENT_MODEL), width="stretch")
+    st.caption("Blue lines carried traffic in this chat. Green = used and fine, amber = a tool refused a request (a rule worked), red = a problem, grey = not used yet.")
+
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Turns", counts["turns"])
+    m2.metric("Tool calls", sum(v for k, v in counts["tools"].items() if k != "handoff"))
+    m3.metric("Refused by rules", sum(counts["errors"].values()))
+    m4.metric("Guardrail blocks", counts["blocked"])
+    m5.metric("Handoffs", counts["handoffs"])
+
+    if trace:
+        st.markdown("#### Flags")
+        flags = [c for c in checks if c["level"] in ("warn", "fail", "info")]
+        if flags:
+            checks_table(flags)
+        else:
+            st.caption("Nothing flagged.")
+        st.markdown("#### One turn in detail")
+        n = st.selectbox("Turn", list(range(len(trace), 0, -1)), format_func=lambda i: f"Turn {i}: {trace[i - 1]['user'][:60]}", key="harness_turn")
+        t = trace[n - 1]
+        with st.container(height=480):  # scrolls instead of stretching the page
+            st.graphviz_chart(
+                tracegraph.conversation_graph([t], {n: [c for c in checks if c["turn"] == n]}, AGENT_MODEL, start=n),
+                width="content",
+            )
+        st.caption("Each turn has its own color. Node fill: green = fine, amber = a tool refused (a rule worked), red = a problem.")
+        with st.expander("Raw tool calls for this turn"):
+            for c in t.get("tool_calls") or []:
+                st.markdown(f"**{c['tool']}** `{json.dumps(c.get('args'))}`")
+                st.code(c.get("output") or "(no output)", language="json")
+            if not t.get("tool_calls"):
+                st.caption("No tool calls.")
+        url = langfuse_url(st.session_state.cid)
+        if url:
+            st.link_button("🔭 View this chat in Langfuse", url)
+    with st.expander("How a test run is produced and graded"):
+        st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
+
+
+def render_observability() -> None:
+    """Build results: scripted cases run in CI on every push. This tab only displays the last result."""
+    path = RELEASE_DIR / "observability.json"
+    if not path.exists():
+        st.info("No build results yet. CI writes `release/observability.json` on every push. To make one locally: `python -m sim.scripted`.")
+        with st.expander("How a test run is produced and graded"):
+            st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
+        return
+    rep = json.loads(path.read_text(encoding="utf-8"))
+    meta, summ = rep["meta"], rep["summary"]
+    if meta["build"] == "passed":
+        st.success(f"Build passed: all {summ['cases']} scripted cases behaved as expected.")
+    else:
+        st.error(f"Build failed: {summ['failed']} of {summ['cases']} cases did not behave as expected.")
+    st.caption(f"Commit `{meta['git_sha'][:7]}` · {meta['generated_at']} · agent `{meta['agent_model']}` · guardrail `{meta['guard_model']}`")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Cases passed", f"{summ['passed']} / {summ['cases']}")
+    c2.metric("Failed", summ["failed"])
+    c3.metric("Warnings", summ["warnings"])
+    c4.metric("Cost of this run", f"${summ['total_cost_usd']:.3f}")
+
+    groups = [{"": "✅" if v["cases"] == v["passed"] else "❌", "group": g, "cases": v["cases"], "passed": v["passed"]} for g, v in rep["groups"].items()]
+    st.dataframe(groups, width="stretch", hide_index=True)
+
+    cases = rep["cases"]
+    only_bad = st.toggle("Show failing cases only", value=False, key="obs_only_bad")
+    shown = [c for c in cases if not (only_bad and c["passed"])]
+    st.dataframe(
+        [{"": "✅" if c["passed"] else "❌", "case": c["id"], "group": c["group"], "what it tests": c["title"],
+          "failed rules": c["failed"], "warnings": c["warnings"], "seconds": c["seconds"]} for c in shown],
+        width="stretch", hide_index=True,
+    )
+    if not shown:
+        st.success("Every case passed.")
+        return
+    st.markdown("#### One case in detail")
+    pick = st.selectbox("Case", shown, format_func=lambda c: f"{'✅' if c['passed'] else '❌'}  {c['id']}", key="obs_case")
+    st.markdown(f"**{pick['title']}**")
+    st.markdown("Customer says:  \n" + "  \n".join(f"> {m}" for m in pick["messages"]))
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Expected flow**  \n<small>the tool calls this case requires, colored by whether the run did them</small>", unsafe_allow_html=True)
+        with st.container(height=520):
+            st.graphviz_chart(tracegraph.expected_graph(pick["steps"]), width="content")
+    with right:
+        st.markdown("**What actually happened**  \n<small>every agent step and tool call with its input and output</small>", unsafe_allow_html=True)
+        by_turn: dict[int, list[dict]] = {}
+        for c in pick["checks"]:
+            by_turn.setdefault(c["turn"], []).append(c)
+        with st.container(height=520):
+            st.graphviz_chart(tracegraph.conversation_graph(pick["turns"], by_turn, meta["agent_model"]), width="content")
+        st.caption("Each turn has its own color.")
+    st.markdown("**Rules**")
+    st.dataframe(
+        [{"": LEVEL_ICON.get(r["status"], "❌"), "rule": r["name"], "detail": r["detail"]} for r in pick["rules"]],
+        width="stretch", hide_index=True,
+    )
+    with st.expander("Always-on checks for this case"):
+        if pick["checks"]:
+            checks_table(pick["checks"])
+        else:
+            st.caption("No checks ran.")
+    with st.expander("Full transcript"):
+        for t in pick["turns"]:
+            st.markdown(f"**Customer:** {t['user']}")
+            st.markdown(f"**Agent:** {t['reply'] or '(no reply)'}")
+    url = langfuse_url(f"ci-{meta['git_sha'][:7]}-{pick['id']}")
+    if url:
+        st.link_button("🔭 View this run in Langfuse", url)
+    with st.expander("How a test run is produced and graded"):
+        st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
 
 
 # ---------- password gate (optional) ----------
@@ -223,6 +370,11 @@ with st.sidebar:
     st.caption(f"Tokens: {st.session_state.tokens[0]:,} in / {st.session_state.tokens[1]:,} out")
     if st.button("📊 Eval report", width="stretch"):
         eval_dialog()
+    _lf = langfuse_url(st.session_state.cid)
+    if _lf:
+        st.link_button("🔭 View in Langfuse", _lf, width="stretch")
+    else:
+        st.caption("Set LANGFUSE_PUBLIC_KEY in .env to link traces to Langfuse.")
 
 if not os.environ.get("OPENAI_API_KEY"):
     st.error("Set OPENAI_API_KEY in .env (local) or in the app's Secrets (Streamlit Cloud).")
@@ -238,7 +390,7 @@ typed = st.chat_input("Message ShopGuard", disabled=blocked)
 prompt = typed or (None if blocked else st.session_state.pop("queued", None))
 st.session_state.pop("queued", None)
 
-chat_tab, store_tab = st.tabs(["💬 Chat", "🗄️ Store state"])
+chat_tab, store_tab, harness_tab, obs_tab = st.tabs(["💬 Chat", "🗄️ Store state", "🧩 Harness", "🔍 Observability"])
 
 # ---------- chat ----------
 with chat_tab:
@@ -257,7 +409,6 @@ with chat_tab:
         with st.chat_message(m["role"]):
             st.markdown(m["text"])
             if m["role"] == "assistant":
-                render_tool_calls(m.get("tool_calls", []))
                 if m.get("guardrail"):
                     st.caption(f"🛡️ guardrail: {m['guardrail']}")
 
@@ -274,12 +425,19 @@ with chat_tab:
                 try:
                     turn = run_turn(prompt)
                 except Exception as e:
+                    st.session_state.trace.append({"user": prompt, "reply": "", "tool_calls": [], "guardrail": None,
+                                                   "escalated": False, "seconds": 0, "error": f"{type(e).__name__}: {e}"})
                     st.error(f"Agent error: {e}")
                     st.stop()
             spend_budget()
             st.session_state.turns += 1
             st.session_state.tokens[0] += turn.input_tokens
             st.session_state.tokens[1] += turn.output_tokens
+            st.session_state.trace.append({
+                "user": prompt, "reply": turn.reply, "tool_calls": turn.tool_calls, "guardrail": turn.guardrail,
+                "guardrail_reason": turn.guardrail_reason, "agent": turn.agent, "escalated": turn.escalated,
+                "seconds": round(turn.seconds, 2), "tokens": [turn.input_tokens, turn.output_tokens],
+            })
             st.session_state.escalated = turn.escalated
             st.session_state.messages.append(
                 {"role": "assistant", "text": turn.reply, "tool_calls": turn.tool_calls, "guardrail": turn.guardrail}
@@ -319,3 +477,11 @@ with store_tab:
     events = conn.execute("SELECT order_id, event, detail FROM order_events ORDER BY id").fetchall()
     st.dataframe([dict(r) for r in events], width="stretch", hide_index=True)
     conn.close()
+
+# ---------- harness (live) ----------
+with harness_tab:
+    render_harness()
+
+# ---------- observability (CI build results) ----------
+with obs_tab:
+    render_observability()
