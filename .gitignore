@@ -228,3 +228,7 @@ runs/
 data/store.db
 data/policy_index.json
 envshop/
+
+# Local observability results (CI publishes its own to the observability-data branch)
+observability/latest.json
+observability/history.json

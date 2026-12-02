@@ -51,8 +51,8 @@ jobs:
           path: runs/ci/
 
   observability:
-    # Runs the 30 scripted cases against the real agent, then commits the results to the observability/
-    # folder of the branch that was pushed. The app's Observability tab shows that folder.
+    # Runs the 30 scripted cases against the real agent, then (for pushes to main) publishes the results to the
+    # observability-data branch. The app's Observability tab downloads them from there over HTTPS.
     # The job still fails if any case fails, but the results are saved first so you can see why.
     # Needs the OPENAI_API_KEY repo secret. Add LANGFUSE_* secrets to send these traces to Langfuse too.
     needs: tests
@@ -90,20 +90,32 @@ jobs:
         if: steps.key.outputs.present == 'true'
         continue-on-error: true   # save the results even when a case fails
         run: python -m sim.scripted --out-dir observability
-      - name: Commit results to observability/
-        # Only on real pushes (not pull requests, which may come from forks). [skip ci] stops a loop.
-        if: always() && steps.key.outputs.present == 'true' && github.event_name == 'push'
+      - name: Publish results to the observability-data branch
+        # Only for real pushes to main. The branch holds a single commit (the newest results), so its history never
+        # grows and main never moves. The live app downloads latest.json from this branch.
+        if: always() && steps.key.outputs.present == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
+          if [ ! -f observability/latest.json ]; then echo "No results to publish"; exit 0; fi
+          # keep the run history that is already on the branch
+          if git ls-remote --exit-code --heads origin observability-data > /dev/null 2>&1; then
+            git fetch --depth=1 origin observability-data
+            git show FETCH_HEAD:history.json > /tmp/previous-history.json 2>/dev/null || true
+          fi
+          mkdir -p /tmp/publish
+          cp observability/latest.json /tmp/publish/latest.json
+          python .github/scripts/publish_history.py observability/latest.json /tmp/previous-history.json /tmp/publish/history.json
+          cd /tmp/publish
+          git init -q -b observability-data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add observability
-          if git diff --cached --quiet; then
-            echo "No change in observability/"
-          else
-            git commit -m "observability: results for ${GITHUB_SHA::7} [skip ci]"
-            git pull --rebase origin "${GITHUB_REF_NAME}" || true
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
+          git add latest.json history.json
+          git commit -q -m "observability: results for ${GITHUB_SHA::7}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -q --force origin observability-data
+          echo "Published to branch observability-data"
       - uses: actions/upload-artifact@v4
         if: always() && steps.key.outputs.present == 'true'
         with:

@@ -19,7 +19,9 @@ TMP_DIR = ROOT / "tmp"
 RUNS_DIR = ROOT / "runs"
 TASKS_DIR = ROOT / "sim" / "tasks"
 RELEASE_DIR = ROOT / "release"
-OBSERVABILITY_DIR = ROOT / "observability"  # written by CI on every push, read by the Observability tab
+OBSERVABILITY_DIR = ROOT / "observability"  # written locally by `python -m sim.scripted`
+# CI publishes results to this branch. The app downloads them over HTTPS. Set OBSERVABILITY_URL="" to use local files only.
+OBSERVABILITY_URL = os.environ.get("OBSERVABILITY_URL", "https://raw.githubusercontent.com/varsharavichandran06/shopguard/observability-data")
 
 # The store's fixed clock. Rules never read the real date.
 STORE_TODAY = "2026-11-01"

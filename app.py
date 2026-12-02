@@ -23,8 +23,8 @@ except Exception:
     pass
 
 from shopguard.agent import Conversation  # noqa: E402
-from shopguard import flow, tracegraph  # noqa: E402
-from shopguard.config import AGENT_MODEL, OBSERVABILITY_DIR, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
+from shopguard import flow, observability_data, tracegraph  # noqa: E402
+from shopguard.config import AGENT_MODEL, OBSERVABILITY_DIR, OBSERVABILITY_URL, RUNS_DIR, STORE_DB, TMP_DIR  # noqa: E402
 from shopguard.db import fresh_copy, open_db  # noqa: E402
 from shopguard.tracing import setup_tracing  # noqa: E402
 
@@ -263,45 +263,45 @@ def render_harness() -> None:
         st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _remote_observability(url: str):
+    return observability_data.fetch_remote(url)
+
+
 def render_observability() -> None:
-    """Build results: scripted cases run in CI on every push. This tab only displays the last result."""
-    path = OBSERVABILITY_DIR / "latest.json"
-    if not path.exists():
+    """Build results: scripted cases run in CI on every push and are published to the observability-data branch.
+    This tab downloads the latest result (and also reads a local run), and shows whichever is newer."""
+    remote = _remote_observability(OBSERVABILITY_URL) if OBSERVABILITY_URL else (None, [])
+    rep, history, source = observability_data.pick_newest(observability_data.read_local(OBSERVABILITY_DIR), remote)
+    if rep is None:
         st.info(
-            "No build results yet. On every push, CI runs the scripted cases and writes `observability/latest.json`, "
-            "which this tab shows. It needs the `OPENAI_API_KEY` repo secret, and you may need to `git pull` to get the new file. "
-            "To make one locally: `python -m sim.scripted`."
+            "No build results yet. On every push to `main`, CI runs the scripted cases and publishes the results to the "
+            "`observability-data` branch, which this tab downloads. It needs the `OPENAI_API_KEY` repo secret. "
+            "To make a result locally: `python -m sim.scripted`."
         )
         with st.expander("How a test run is produced and graded"):
             st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
         return
-    rep = json.loads(path.read_text(encoding="utf-8"))
     meta, summ = rep["meta"], rep["summary"]
     if meta["build"] == "passed":
         st.success(f"Build passed: all {summ['cases']} scripted cases behaved as expected.")
     else:
         st.error(f"Build failed: {summ['failed']} of {summ['cases']} cases did not behave as expected.")
-    st.caption(f"Commit `{meta['git_sha'][:7]}` · {meta['generated_at']} · agent `{meta['agent_model']}` · guardrail `{meta['guard_model']}`")
+    st.caption(f"Commit `{meta['git_sha'][:7]}` · {meta['generated_at']} · agent `{meta['agent_model']}` · guardrail `{meta['guard_model']}` · from {source}")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Cases passed", f"{summ['passed']} / {summ['cases']}")
     c2.metric("Failed", summ["failed"])
     c3.metric("Warnings", summ["warnings"])
     c4.metric("Cost of this run", f"${summ['total_cost_usd']:.3f}")
 
-    hist_path = OBSERVABILITY_DIR / "history.json"
-    if hist_path.exists():
-        try:
-            history = json.loads(hist_path.read_text(encoding="utf-8"))
-        except Exception:
-            history = []
-        if len(history) > 1:
-            with st.expander(f"Recent builds ({len(history)})"):
-                st.dataframe(
-                    [{"": "✅" if h["build"] == "passed" else "❌", "commit": h["git_sha"][:7], "when": h["generated_at"],
-                      "passed": f"{h['passed']} / {h['cases']}", "warnings": h["warnings"], "cost": f"${h['cost_usd']:.3f}"}
-                     for h in reversed(history)],
-                    width="stretch", hide_index=True,
-                )
+    if len(history) > 1:
+        with st.expander(f"Recent builds ({len(history)})"):
+            st.dataframe(
+                [{"": "✅" if h["build"] == "passed" else "❌", "commit": h["git_sha"][:7], "when": h["generated_at"],
+                  "passed": f"{h['passed']} / {h['cases']}", "warnings": h["warnings"], "cost": f"${h['cost_usd']:.3f}"}
+                 for h in reversed(history)],
+                width="stretch", hide_index=True,
+            )
 
     groups = [{"": "✅" if v["cases"] == v["passed"] else "❌", "group": g, "cases": v["cases"], "passed": v["passed"]} for g, v in rep["groups"].items()]
     st.dataframe(groups, width="stretch", hide_index=True)
