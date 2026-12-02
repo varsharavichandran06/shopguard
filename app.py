@@ -205,6 +205,12 @@ def render_harness() -> None:
     summ = flow.summarize(checks)
     counts = flow.session_counts(trace)
 
+    st.info(
+        "**Visualizing the OpenAI Agents SDK harness, live.** This is not a new framework. ShopGuard runs on the "
+        "OpenAI Agents SDK (agent, handoff, guardrail and function tool) and the official MCP Python SDK. "
+        "This tab only draws what those SDKs report for your chat, and runs a few read-only checks on top.",
+        icon="ℹ️",
+    )
     if not trace:
         st.info("Send a message in the Chat tab. This view fills in live: every part of the system that was used lights up, and anything off is flagged.")
     else:
