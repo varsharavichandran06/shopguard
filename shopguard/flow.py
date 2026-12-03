@@ -1,8 +1,8 @@
 """Passive checks on a conversation: were the right tools called, in a sane order, with errors handled?
 
 Pure functions over a list of turns. No model calls, no database. The same checks run
-  - live, on the chat you are having in the app (Harness tab), and
-  - on every scripted test case in CI (Observability tab).
+  - live, on the chat you are having in the app (Observability tab), and
+  - on every scripted test case in CI (Harness tab).
 
 A turn is a dict:
   {"user": str, "reply": str, "tool_calls": [{"tool", "args", "output"}], "guardrail": str | None,

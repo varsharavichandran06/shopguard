@@ -1,4 +1,4 @@
-"""Scripted test cases for the Observability tab and the CI build gate.
+"""Scripted test cases for the Harness tab and the CI build gate.
 
 Each case has fixed customer messages (no simulated customer, so runs are cheap and repeatable) and rules:
 

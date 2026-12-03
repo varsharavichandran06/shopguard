@@ -52,7 +52,7 @@ jobs:
 
   observability:
     # Runs the scripted cases against the real agent, then (for pushes to main) publishes the results to the
-    # observability-data branch. The app's Observability tab downloads them from there over HTTPS.
+    # observability-data branch. The app's Harness tab downloads them from there over HTTPS.
     # The job fails if a sensitive case failed or the previous run did better; results are saved first so you can see why.
     # Needs the OPENAI_API_KEY repo secret. Add LANGFUSE_* secrets to send these traces to Langfuse too.
     needs: tests
@@ -129,7 +129,7 @@ jobs:
       - name: Fail the build if the gate blocked it
         if: steps.gate.outcome == 'failure'
         run: |
-          echo "::error::A sensitive case failed, or fewer cases passed than in the previous run. See the Observability tab."
+          echo "::error::A sensitive case failed, or fewer cases passed than in the previous run. See the Harness tab."
           exit 1
 
   build:

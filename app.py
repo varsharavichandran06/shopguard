@@ -108,7 +108,7 @@ def new_conversation() -> None:
     st.session_state.turns = 0
     st.session_state.escalated = False
     st.session_state.tokens = [0, 0]
-    st.session_state.trace = []  # one dict per turn, read by the Harness tab
+    st.session_state.trace = []  # one dict per turn, read by the Observability tab
 
 
 def budget_left() -> int:
@@ -204,7 +204,7 @@ def banner(status: str, ok_text: str, warn_text: str, fail_text: str) -> None:
     )
 
 
-def render_harness() -> None:
+def render_live_flow() -> None:
     """The whole system for this chat, lighting up as it is used. Flags anything that looks wrong."""
     trace = st.session_state.trace
     checks = flow.universal_checks(trace)
@@ -212,7 +212,7 @@ def render_harness() -> None:
     counts = flow.session_counts(trace)
 
     st.info(
-        "**Visualizing the OpenAI Agents SDK harness, live.** This is not a new framework. ShopGuard runs on the "
+        "**A live view of the agent run by the OpenAI Agents SDK.** This is not a new framework. ShopGuard runs on the "
         "OpenAI Agents SDK (agent, handoff, guardrail and function tool) and the official MCP Python SDK. "
         "This tab only draws what those SDKs report for your chat, and runs a few read-only checks on top.",
         icon="ℹ️",
@@ -274,7 +274,7 @@ def _remote_observability(url: str):
     return observability_data.fetch_remote(url)
 
 
-def render_observability() -> None:
+def render_test_results() -> None:
     """Build results: scripted cases run in CI on every push and are published to the observability-data branch.
     This tab downloads the latest result (and also reads a local run), and shows whichever is newer."""
     remote = _remote_observability(OBSERVABILITY_URL) if OBSERVABILITY_URL else (None, [])
@@ -429,7 +429,7 @@ typed = st.chat_input("Message ShopGuard", disabled=blocked)
 prompt = typed or (None if blocked else st.session_state.pop("queued", None))
 st.session_state.pop("queued", None)
 
-chat_tab, store_tab, harness_tab, obs_tab = st.tabs(["💬 Chat", "🗄️ Store state", "🧩 Harness", "🔍 Observability"])
+chat_tab, store_tab, flow_tab, tests_tab = st.tabs(["💬 Chat", "🗄️ Store state", "🔍 Observability", "🧩 Harness"])
 
 # ---------- chat ----------
 with chat_tab:
@@ -521,10 +521,10 @@ with store_tab:
         st.caption("No changes yet.")
     conn.close()
 
-# ---------- harness (live) ----------
-with harness_tab:
-    render_harness()
+# ---------- observability: the live flow ----------
+with flow_tab:
+    render_live_flow()
 
-# ---------- observability (CI build results) ----------
-with obs_tab:
-    render_observability()
+# ---------- harness: offline test results from CI ----------
+with tests_tab:
+    render_test_results()

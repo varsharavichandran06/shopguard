@@ -1,4 +1,4 @@
-"""Where the Observability tab gets its data.
+"""Where the Harness tab gets its data.
 
 CI publishes latest.json and history.json to the `observability-data` branch on GitHub. The app downloads them
 over HTTPS, so the live app shows new results without a redeploy. A local file (written by

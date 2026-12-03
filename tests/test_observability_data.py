@@ -1,4 +1,4 @@
-"""The Observability tab gets its data over HTTPS from the observability-data branch. No API key needed."""
+"""The Harness tab gets its data over HTTPS from the observability-data branch. No API key needed."""
 import functools
 import http.server
 import json

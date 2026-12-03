@@ -1,4 +1,4 @@
-"""Graphviz (DOT) builders for the Harness and Observability tabs. Pure functions that return DOT text.
+"""Graphviz (DOT) builders for the Observability and Harness tabs. Pure functions that return DOT text.
 
 Colors: green = ok, amber = warning or refused by a rule, red = failed, blue = info or in use, grey = not used.
 """
@@ -206,7 +206,7 @@ def eval_loop_graph() -> str:
         ("case", "Scripted case|customer messages + rules"), ("agent", "Agent + MCP tools|real run"),
         ("trace", "Trace|every call, input, output"), ("rules", "Rule checks|required, forbidden, escalation"),
         ("db", "Store diff|expected vs actual database"), ("gate", "CI gate|all cases pass -> build"),
-        ("ui", "Observability tab|shows the build result"),
+        ("ui", "Harness tab|shows the build result"),
     ]
     for nid, text in steps:
         title, sub = text.split("|")

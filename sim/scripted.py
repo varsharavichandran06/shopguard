@@ -1,4 +1,4 @@
-"""Run the scripted cases and write observability/latest.json (plus a short history). Used by CI and shown in the Observability tab.
+"""Run the scripted cases and write observability/latest.json (plus a short history). Used by CI and shown in the Harness tab.
 
     python -m sim.scripted                         # all cases
     python -m sim.scripted --cases return_jacket_store_credit price_match_question
