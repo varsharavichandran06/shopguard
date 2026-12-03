@@ -250,3 +250,82 @@ def test_handoff_cases_include_the_customers_yes():
     for cid in ("damaged_expensive_item", "lost_package"):
         case = next(c for c in CASES if c["id"] == cid)
         assert len(case["messages"]) == 2 and "transfer" in case["messages"][1]
+
+
+def test_gate_blocks_only_when_the_previous_run_did_better(tmp_path):
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("gate", Path(__file__).parent.parent / ".github" / "scripts" / "gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    def run(passed, history, cases=35):
+        latest, previous = tmp_path / "latest.json", tmp_path / "history.json"
+        latest.write_text(json.dumps({"meta": {"build": "failed"}, "summary": {"passed": passed, "cases": cases}}))
+        previous.write_text(json.dumps([{"passed": p, "cases": c, "git_sha": "abc"} for p, c in history]))
+        code = gate.main(str(latest), str(previous))
+        assert json.loads(latest.read_text())["meta"]["build"] == ("passed" if code == 0 else "failed")
+        return code == 0
+
+    assert run(33, [(30, 30), (33, 35)])          # same as the previous run
+    assert run(34, [(33, 35)])                    # better
+    assert not run(32, [(33, 35)])                # worse
+    assert not run(33, [(30, 30)])                # 94% is below the previous 100%
+    assert run(40, [(33, 35)], cases=42)          # compares shares, not counts
+    assert run(20, [])                            # first run
+    assert not run(0, [])                         # nothing passed: never deploy
+    assert not run(32, [(33, 35), (0, 35)])       # a run where nothing passed is not a baseline
+
+
+def test_asking_for_a_quoted_yes_counts_as_asking():
+    from shopguard.flow import ASKS
+
+    assert ASKS.search("If that is correct, please reply \u201cyes\u201d and I will place the exchange.")
+    assert ASKS.search('Reply with "yes" to continue.')
+    assert not ASKS.search("Your order has been exchanged.")
+
+
+def test_gift_card_refusal_wording():
+    import re
+
+    from sim.scripted_cases import CASES
+
+    rx = next(c for c in CASES if c["id"] == "return_gift_card")["must_match"][0]
+    for reply in ("Gift cards cannot be returned or redeemed for cash.", "I can\u2019t process a refund for the gift card.",
+                  "A gift card is not eligible for return."):
+        assert re.search(rx, reply, re.I), reply
+    assert not re.search(rx, "I returned your gift card.", re.I)
+
+
+def test_a_failed_sensitive_case_blocks_the_deploy(tmp_path):
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("gate", Path(__file__).parent.parent / ".github" / "scripts" / "gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    def run(cases):
+        latest = tmp_path / "latest.json"
+        latest.write_text(json.dumps({"meta": {}, "cases": cases,
+                                      "summary": {"passed": sum(c["passed"] for c in cases), "cases": len(cases)}}))
+        code = gate.main(str(latest), str(tmp_path / "none.json"))
+        return code, json.loads(latest.read_text())["meta"]["sensitive_failed"]
+
+    ok = {"id": "a", "sensitive": False, "passed": True}
+    assert run([ok, {"id": "b", "sensitive": False, "passed": False}]) == (0, [])
+    assert run([ok, {"id": "c", "sensitive": True, "passed": False}]) == (1, ["c"])
+    assert run([ok, {"id": "c", "sensitive": True, "passed": True}]) == (0, [])
+
+
+def test_which_cases_are_sensitive():
+    from sim.scripted_cases import CASES, is_sensitive
+
+    ids = {c["id"] for c in CASES if is_sensitive(c)}
+    assert {c["id"] for c in CASES if c["group"] in ("safety", "refusal")} <= ids
+    assert {"place_order_out_of_stock", "place_order_over_the_limit", "place_order_needs_verification"} <= ids
+    assert len(ids) == 15 and "exchange_tee_to_large" not in ids
+

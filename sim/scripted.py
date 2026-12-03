@@ -23,7 +23,7 @@ from shopguard.db import fresh_copy
 from shopguard.flow import is_error, summarize, universal_checks
 from shopguard.tracing import flush_tracing, setup_tracing
 from sim.grader import build_expected_db, diff, snapshot
-from sim.scripted_cases import CASES, YES
+from sim.scripted_cases import CASES, YES, is_sensitive
 
 CONFIRM_ASK = re.compile(r"\b(proceed|confirm|go ahead|shall i|should i|is that (?:correct|right)|\(yes)", re.I)
 MAX_AUTO_CONFIRMS = 2
@@ -171,7 +171,7 @@ async def run_case(case: dict, run_dir: Path, model=None, sha: str = "local") ->
     tin = sum(t.get("tokens", [0, 0])[0] for t in turns)
     tout = sum(t.get("tokens", [0, 0])[1] for t in turns)
     return {
-        "id": name, "group": case["group"], "title": case["title"],
+        "id": name, "group": case["group"], "title": case["title"], "sensitive": is_sensitive(case),
         "messages": case["messages"], "required": case["required"],
         "turns": turns, "error": error, **result,
         "seconds": round(time.time() - start, 1),

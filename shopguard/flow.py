@@ -29,7 +29,7 @@ CLAIM = re.compile(
     re.I,
 )
 # A read-back can be worded as a question or as "Confirm you want me to proceed".
-ASKS = re.compile(r"\?|\b(confirm|proceed|go ahead|reply yes|let me know)\b", re.I)
+ASKS = re.compile(r"\?|\b(confirm|proceed|go ahead|reply (?:with )?[^\w\s]{0,3}yes|let me know)\b", re.I)
 SLOW_SECONDS = 60
 
 

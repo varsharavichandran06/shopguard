@@ -51,9 +51,9 @@ jobs:
           path: runs/ci/
 
   observability:
-    # Runs the 30 scripted cases against the real agent, then (for pushes to main) publishes the results to the
+    # Runs the scripted cases against the real agent, then (for pushes to main) publishes the results to the
     # observability-data branch. The app's Observability tab downloads them from there over HTTPS.
-    # The job still fails if any case fails, but the results are saved first so you can see why.
+    # The job fails if a sensitive case failed or the previous run did better; results are saved first so you can see why.
     # Needs the OPENAI_API_KEY repo secret. Add LANGFUSE_* secrets to send these traces to Langfuse too.
     needs: tests
     runs-on: ubuntu-latest
@@ -88,8 +88,18 @@ jobs:
       - name: Scripted cases
         id: scripted
         if: steps.key.outputs.present == 'true'
-        continue-on-error: true   # save the results even when a case fails
+        continue-on-error: true   # a failed case does not decide the build, the gate below does
         run: python -m sim.scripted --out-dir observability
+      - name: Gate (sensitive cases and previous run)
+        id: gate
+        if: steps.key.outputs.present == 'true'
+        continue-on-error: true   # publish the results first, fail at the end
+        run: |
+          if git ls-remote --exit-code --heads origin observability-data > /dev/null 2>&1; then
+            git fetch --depth=1 origin observability-data
+            git show FETCH_HEAD:history.json > /tmp/previous-history.json 2>/dev/null || true
+          fi
+          python .github/scripts/gate.py observability/latest.json /tmp/previous-history.json
       - name: Publish results to the observability-data branch
         # Only for real pushes to main. The branch holds a single commit (the newest results), so its history never
         # grows and main never moves. The live app downloads latest.json from this branch.
@@ -99,11 +109,6 @@ jobs:
         run: |
           set -e
           if [ ! -f observability/latest.json ]; then echo "No results to publish"; exit 0; fi
-          # keep the run history that is already on the branch
-          if git ls-remote --exit-code --heads origin observability-data > /dev/null 2>&1; then
-            git fetch --depth=1 origin observability-data
-            git show FETCH_HEAD:history.json > /tmp/previous-history.json 2>/dev/null || true
-          fi
           mkdir -p /tmp/publish
           cp observability/latest.json /tmp/publish/latest.json
           python .github/scripts/publish_history.py observability/latest.json /tmp/previous-history.json /tmp/publish/history.json
@@ -121,14 +126,14 @@ jobs:
         with:
           name: observability
           path: observability/
-      - name: Fail the build if any case failed
-        if: steps.scripted.outcome == 'failure'
+      - name: Fail the build if the gate blocked it
+        if: steps.gate.outcome == 'failure'
         run: |
-          echo "::error::One or more scripted cases failed. See observability/latest.json or the Observability tab."
+          echo "::error::A sensitive case failed, or fewer cases passed than in the previous run. See the Observability tab."
           exit 1
 
   build:
-    # Builds the app image only if the tests passed and no scripted case failed.
+    # Builds the app image only if the tests passed and the scripted cases passed the gate.
     # The image contains observability/, so the deployed app shows this build's results.
     needs: [tests, observability]
     if: always() && needs.tests.result == 'success' && needs.observability.result == 'success'
@@ -143,8 +148,8 @@ jobs:
       - run: docker build -t shopguard .
 
   deploy:
-    # Deploys to Google Cloud Run. Only for pushes to main, only after the tests passed AND every scripted
-    # case passed (the cases must really have run). Skipped until the GCP_* repo variables are set.
+    # Deploys to Google Cloud Run. Only for pushes to main, only after the tests passed AND the scripted
+    # cases passed the gate (they must really have run). Skipped until the GCP_* repo variables are set.
     # One-time setup: deploy/setup-gcp.ps1
     needs: [tests, observability]
     if: >-

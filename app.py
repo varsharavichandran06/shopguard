@@ -289,10 +289,18 @@ def render_observability() -> None:
             st.graphviz_chart(tracegraph.eval_loop_graph(), width="stretch")
         return
     meta, summ = rep["meta"], rep["summary"]
-    if meta["build"] == "passed":
-        st.success(f"Build passed: all {summ['cases']} scripted cases behaved as expected.")
+    previous = meta.get("previous")
+    compared = f" Previous run: {previous['passed']} of {previous['cases']}." if previous else ""
+    score = f"{summ['passed']} of {summ['cases']} scripted cases behaved as expected.{compared}"
+    sensitive = meta.get("sensitive_failed")
+    if sensitive:
+        score += f" Sensitive cases failed: {', '.join(sensitive)}."
+    if meta["build"] != "passed":
+        st.error(f"Build failed: {score}")
+    elif summ["failed"]:
+        st.warning(f"Build passed, with {summ['failed']} failing: {score}")
     else:
-        st.error(f"Build failed: {summ['failed']} of {summ['cases']} cases did not behave as expected.")
+        st.success(f"Build passed: {score}")
     st.caption(f"Commit `{meta['git_sha'][:7]}` · {meta['generated_at']} · agent `{meta['agent_model']}` · guardrail `{meta['guard_model']}` · from {source}")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Cases passed", f"{summ['passed']} / {summ['cases']}")
