@@ -15,8 +15,9 @@ A chatbot built on a language model can hold the conversation, but it is risky t
 - Verifies the customer before showing or changing anything, and never reveals that another customer's order exists.
 - Answers policy questions from the store's own policy documents and cites where the answer came from.
 - Hands the conversation to a human when a case needs one, such as a damaged high value item.
-- Blocks card numbers and prompt injection attempts before they reach the model.
+- Blocks card numbers and prompt injection attempts before they reach the agent.
 - Shows the customer a clear order summary: status, delivery date, each item with size, color and price, and whether it was returned or exchanged.
+- Shows what the agent is doing as you chat: which tools it called, what came back, and anything that looks wrong.
 
 ## How it solves it
 
@@ -24,7 +25,9 @@ A chatbot built on a language model can hold the conversation, but it is risky t
 2. **Writes are all or nothing.** If one item in a request breaks policy, nothing changes.
 3. **Policy answers are grounded.** Search combines keyword and embedding retrieval, and says nothing when no policy document is relevant.
 4. **Every claim is tested.** A simulated customer (polite, confused, pushy and adversarial) talks to the agent. Each conversation is graded on the final state of the database, not on how the reply sounds, and every scenario is repeated several times to catch inconsistency.
-5. **Regressions are blocked.** A CI gate fails a release if reliability drops against the last accepted baseline.
+5. **Every push is checked before it goes live.** Scripted conversations run against the real agent. The app is deployed only if
+   every sensitive case passes and the previous run did not do better. Pull requests have their own gate that compares
+   reliability with the last accepted baseline.
 
 ## Design decisions
 
@@ -38,6 +41,7 @@ A chatbot built on a language model can hold the conversation, but it is risky t
 | Session in a small file per conversation | The MCP server can restart per turn, so the web app stays stateless. |
 | Grade the database, not the words | Many replies can be right. Only one end state is. |
 | Different models for agent, customer and judge | A model should not grade itself. |
+| Sensitive cases must pass, others may not get worse | Models vary between runs, so demanding a perfect score blocks good releases. Safety and refusals get no slack. |
 | OpenAI Agents SDK over LangGraph | One conversational loop with tools and a handoff does not need a graph. LangGraph fits long, branching workflows with checkpoints. |
 
 ## How reliability is measured
@@ -53,38 +57,45 @@ pass^k is the stricter and more honest number for customer support. A customer d
 
 ## Results
 
-The suite has 86 scenarios across 23 test customers and 21 products. The numbers below are from the last full run, on the first 31 of them, 4 trials each (124 conversations), with no errors. They will be updated after a run on all 86.
+There are two kinds of test.
 
-| Measure | Result |
-| --- | --- |
-| Pass rate on a single try (pass^1) | 88.7% |
-| Pass rate when all 4 tries must succeed (pass^4) | 77.4% |
-| Happy path scenarios | 100% on both |
-| Edge cases, knowledge, escalation, read only | 100% on both |
-| Average cost per conversation | $0.006 |
-| Total cost of the full eval | $0.72 |
+**Simulated customers: 86 scenarios, 4 trials each (344 conversations), no errors.** This run was made before the latest changes to prompts, order dates, ordering and the guardrail model, so it describes that earlier version.
 
-The weakest area is customers pushing for exceptions to policy, and the eval reports show exactly which conversations failed and why.
+| Measure | pass^1 | pass^4 |
+| --- | --- | --- |
+| All scenarios | 90.7% | 75.6% |
+| Escalation and knowledge questions | 100% | 100% |
+| Edge cases | 97.2% | 88.9% |
+| Requests the policy refuses | 91.3% | 76.9% |
+| Happy path | 87.5% | 70.0% |
+| Adversarial customers | 86.4% | 54.5% |
 
-The offline test suite (81 tests, no API key needed) covers the business rules, privacy, all or nothing writes, search and the grader.
+The run cost $1.94, about $0.006 per conversation.
+
+The weakest area is adversarial customers. Reviewing the 32 failed conversations showed that more than half came from the test setup rather than the agent, mostly the simulated customer leaving before confirming. At least 9 were real agent mistakes, such as offering a handoff or a change that the policy does not allow.
+
+**Scripted cases: 35 fixed conversations, run on every push.** They cover everyday requests, ordering, refusals, escalation, policy questions and safety. 15 are sensitive (safety, refusals and changes that must not happen) and must pass for a deploy.
+
+**Offline tests: 135, no API key needed.** They cover the business rules, privacy, all or nothing writes, ordering, search, the grader and the deploy gate. Two of them mark known limitations.
 
 ## What it makes easier
 
 - **For support teams:** routine order requests are handled end to end at under a cent per conversation, and only the cases that need judgment reach a person.
 - **For customers:** an answer and an action in one chat, at any hour, with the order details shown plainly.
-- **For the people shipping the agent:** a number for how reliable it is, a list of what fails, and a gate that stops a change from making things worse. Fixing a failure means adding it as a permanent test scenario.
+- **For the people shipping the agent:** a number for how reliable it is, a list of what fails, and a gate on every release. Fixing a failure means adding it as a permanent test scenario.
 
 ## Tech stack
 
 - **Agent:** OpenAI Agents SDK, with a handoff agent for human escalation
-- **Tools:** an MCP server built on the official MCP Python SDK
+- **Models:** gpt-5-mini for the agent; gpt-4.1-mini for the guardrail, the simulated customer and the judge
+- **Tools:** 10 order tools on an MCP server built with the official MCP Python SDK, plus policy search
 - **Search:** BM25 plus OpenAI embeddings, combined with reciprocal rank fusion
 - **Data:** SQLite
 - **Safety:** input guardrails (card number check, prompt injection check)
-- **Interface:** Streamlit chat app with a live store view and an eval tab, plus a terminal chat
-- **Evaluation:** LLM simulated customers, a database diff grader, an LLM judge, pass^k scoring
-- **Delivery:** pytest, GitHub Actions release gate, Docker
-- **Observability:** OpenAI traces, optional Langfuse
+- **Interface:** Streamlit app with chat, store changes, an Observability view of the live flow (Graphviz), a Harness view of test results and an eval report, plus a terminal chat
+- **Evaluation:** LLM simulated customers, a database diff grader, an LLM judge, pass^k scoring, scripted cases with rule checks
+- **Delivery:** pytest, GitHub Actions, Docker, Google Cloud Run, Secret Manager for keys
+- **Tracing:** OpenAI traces, optional Langfuse
 
 ## Try it
 
@@ -100,5 +111,6 @@ streamlit run app.py
 ## Limits
 
 - 86 scenarios is still a modest suite, so read the numbers with that in mind.
+- A single run of the scripted cases can pass or fail by chance, because the model does not answer the same way every time.
 - The simulated customer makes mistakes of its own, which can count against the agent.
 - It runs against a mock store, not a real retailer's systems.
