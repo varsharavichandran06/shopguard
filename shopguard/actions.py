@@ -122,7 +122,7 @@ def get_user_orders(conn, s: Session) -> list[dict]:
         o["products"] = [
             dict(r)
             for r in conn.execute(
-                """SELECT i.id AS item_id, p.name, v.size, v.color, i.price_cents, i.status
+                """SELECT i.id AS item_id, p.id AS product_id, p.name, v.size, v.color, i.price_cents, i.status, p.final_sale
                    FROM order_items i JOIN variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
                    WHERE i.order_id = ? ORDER BY i.id""",
                 (o["id"],),
