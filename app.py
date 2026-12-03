@@ -46,6 +46,8 @@ DEMO_CUSTOMERS = [
 ]
 
 SAMPLE_QUESTIONS = [
+    "List everything you sell",
+    "Place an order for me",
     "Return my rain jacket",
     "Can I return the shoes from W1042?",
     "Show me my orders",
@@ -59,6 +61,7 @@ SAMPLE_QUESTIONS = [
 ]
 
 CAPABILITIES = [
+    ("🛒", "Shop", "Browse every item in the store and place an order in chat."),
     ("↩️", "Returns", "Refunds to your card or store credit, checked against the 30 day window."),
     ("🔄", "Exchanges", "Swap a size or color of the same product, if it is in stock."),
     ("📦", "Orders", "Check status, cancel pending orders, change a shipping address."),

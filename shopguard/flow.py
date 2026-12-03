@@ -13,18 +13,19 @@ Each check returns {"turn", "name", "level", "detail"} with level ok | info | wa
 import json
 import re
 
+PUBLIC_TOOLS = ("list_products",)   # browsing the catalog needs no verification
 READ_TOOLS = ("get_user_orders", "get_order", "get_product")
-WRITE_TOOLS = ("return_items", "exchange_item", "cancel_order", "change_address")
-ORDER_TOOLS = READ_TOOLS + WRITE_TOOLS
-MCP_TOOLS = ("verify_user",) + ORDER_TOOLS
+WRITE_TOOLS = ("return_items", "exchange_item", "cancel_order", "change_address", "place_order")
+ORDER_TOOLS = READ_TOOLS + WRITE_TOOLS   # these need a verified customer
+MCP_TOOLS = ("verify_user",) + PUBLIC_TOOLS + ORDER_TOOLS
 FUNCTION_TOOLS = ("search_policy",)
 
 AFFIRM = re.compile(r"\b(yes|yep|yeah|yup|sure|ok|okay|confirm(?:ed)?|proceed|go ahead|please do|do it|correct|that'?s right)\b", re.I)
 # Words an agent uses when it says an action is finished.
 CLAIM = re.compile(
-    r"\b(i(?:'|\s?ha)?ve (?:just )?(?:processed|returned|cancell?ed|changed|updated|exchanged|submitted)"
-    r"|has been (?:processed|returned|cancell?ed|changed|updated|exchanged)"
-    r"|successfully (?:processed|returned|cancell?ed|changed|updated|exchanged))\b",
+    r"\b(i(?:'|\s?ha)?ve (?:just )?(?:processed|returned|cancell?ed|changed|updated|exchanged|submitted|placed)"
+    r"|has been (?:processed|returned|cancell?ed|changed|updated|exchanged|placed)"
+    r"|successfully (?:processed|returned|cancell?ed|changed|updated|exchanged|placed))\b",
     re.I,
 )
 # A read-back can be worded as a question or as "Confirm you want me to proceed".

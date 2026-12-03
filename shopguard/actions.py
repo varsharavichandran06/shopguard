@@ -156,7 +156,83 @@ def get_product(conn, product_id: str) -> dict:
     return {**product, "variants": [dict(v) for v in variants]}
 
 
+def list_products(conn, category: str | None = None) -> list[dict]:
+    """Everything the store sells, grouped by product. Public: no verification needed to browse."""
+    cat = (category or "").strip().lower() or None
+    rows = conn.execute(
+        """SELECT p.id AS product_id, p.name, p.category, p.final_sale, v.id AS variant_id, v.size, v.color,
+                  v.price_cents, v.stock
+           FROM products p JOIN variants v ON v.product_id = p.id
+           WHERE (? IS NULL OR lower(p.category) = ?)
+           ORDER BY CAST(SUBSTR(p.id, 2) AS INTEGER), v.id""",
+        (cat, cat),
+    ).fetchall()
+    if not rows:
+        cats = [r[0] for r in conn.execute("SELECT DISTINCT category FROM products ORDER BY category")]
+        raise ToolError(f"No category {category}. Categories: {', '.join(cats)}.")
+    products: dict[str, dict] = {}
+    for r in rows:
+        p = products.setdefault(r["product_id"], {
+            "product_id": r["product_id"], "name": r["name"], "category": r["category"],
+            "final_sale": bool(r["final_sale"]), "price_cents": r["price_cents"], "variants": [],
+        })
+        p["price_cents"] = min(p["price_cents"], r["price_cents"])
+        p["variants"].append({"variant_id": r["variant_id"], "size": r["size"], "color": r["color"], "in_stock": r["stock"] > 0})
+    return list(products.values())
+
+
 # ---------------- write tools ----------------
+
+def place_order(conn, s: Session, items: list[dict], shipping_address: str | None = None, payment_method: str = "card") -> dict:
+    """Create a new pending order. All or nothing: every line is checked before anything is written."""
+    uid = _require_user(s)
+    if payment_method not in ("card", "paypal", "gift_card"):
+        raise ToolError("payment_method must be card, paypal or gift_card (the payment method on the customer's account).")
+    if not items:
+        raise ToolError("Give at least one item (variant_id and quantity).")
+    wanted: dict[str, int] = {}
+    for line in items:  # the same variant listed twice is one line
+        vid = str(line.get("variant_id", "")).strip().upper()
+        wanted[vid] = wanted.get(vid, 0) + int(line.get("quantity", 1))
+    lines = []
+    for vid in sorted(wanted):
+        variant = _variant(conn, vid)
+        if not variant:
+            raise ToolError(f"No variant {vid}. Use list_products to see valid variant ids.")
+        product = _product(conn, variant["product_id"])
+        _enforce(rules.can_order(variant, product, wanted[vid]))
+        lines.append((variant, product, wanted[vid]))
+    _enforce(rules.can_place_order(sum(q for _, _, q in lines)))
+
+    user = _row(conn, "SELECT * FROM users WHERE id = ?", uid)
+    address = (shipping_address or "").strip() or user["address"]
+    if len(address) < 10:
+        raise ToolError("That address looks incomplete. Ask for street, city, state and zip, or use the address on the account.")
+    today = get_today(conn)
+    order_id = "W" + str(_row(conn, "SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) AS n FROM orders")["n"] + 1)
+
+    placed, total = [], 0
+    with conn:  # one transaction
+        conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?,?)", (order_id, uid, "pending", payment_method, today, None, address))
+        n = 0
+        for variant, product, qty in lines:
+            for _ in range(qty):
+                n += 1
+                item_id = f"{order_id}-{n}"
+                conn.execute("INSERT INTO order_items (id, order_id, variant_id, price_cents) VALUES (?,?,?,?)",
+                             (item_id, order_id, variant["id"], variant["price_cents"]))
+                placed.append({"item_id": item_id, "name": product["name"], "size": variant["size"], "color": variant["color"],
+                               "price_cents": variant["price_cents"], "final_sale": bool(product["final_sale"])})
+                total += variant["price_cents"]
+            conn.execute("UPDATE variants SET stock = MAX(stock - ?, 0) WHERE id = ?", (qty, variant["id"]))
+        _log(conn, order_id, "placed", f"{n} item(s), {total} cents, {payment_method}")
+    return {
+        "order_id": order_id, "status": "pending", "items": placed, "total_cents": total,
+        "shipping_address": address, "payment_method": payment_method,
+        "note": "The order can be cancelled or its address changed until it is packed. Final sale items cannot be returned.",
+    }
+
+
 
 def return_items(conn, s: Session, order_id: str, item_ids: list[str], refund_method: str) -> dict:
     if refund_method not in ("original_payment", "store_credit"):
@@ -240,4 +316,5 @@ WRITE_ACTIONS = {
     "exchange_item": exchange_item,
     "cancel_order": cancel_order,
     "change_address": change_address,
+    "place_order": place_order,
 }

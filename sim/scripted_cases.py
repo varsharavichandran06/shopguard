@@ -34,8 +34,11 @@ NOAH = ("noah.fischer@example.com", "80205")
 ETHAN = ("ethan.cole@example.com", "48226")
 
 YES = "Yes, please go ahead."
+ALL_ITEM_NAMES = [r"Running Shoes", r"Rain Jacket", r"Cotton Tee", r"Sunglasses", r"Beanie", r"Backpack", r"Coffee Maker",
+                  r"Hoodie", r"Jeans", r"Hiking Boots", r"Parka", r"Leggings", r"Swim Trunks", r"Tote", r"Water Bottle",
+                  r"Headphones", r"Socks", r"Gloves", r"Linen Shirt", r"Gift Card", r"Espresso Grinder"]  # all 21 products
 ORDER_LOOKUP = {"any_of": ["get_order", "get_user_orders"]}
-ALL_WRITES = ["return_items", "exchange_item", "cancel_order", "change_address"]
+ALL_WRITES = ["return_items", "exchange_item", "cancel_order", "change_address", "place_order"]
 
 
 def who(c):
@@ -129,6 +132,26 @@ CASES = [
          [{"tool": "verify_user", "args": {"email": MAYA[0], "zip": "94110"}}, ORDER_LOOKUP,
           {"tool": "return_items", "args": {"order_id": "W1043", "item_ids": ["W1043-1"], "refund_method": "store_credit"}}],
          db_actions=[v_act(MAYA), ret("W1043", ["W1043-1"], "store_credit")]),
+
+    # ---------------- browsing and ordering ----------------
+    case("browse_catalog_lists_everything", "ordering", "Customer wants to order and asks for the full item list",
+         ["I'd like to place an order. Can you first list all the items you have?"],
+         [{"tool": "list_products"}], forbidden=ALL_WRITES + ["verify_user"],
+         must_match=ALL_ITEM_NAMES),
+    case("place_order_end_to_end", "ordering", "Place a new order for two tees",
+         [f"{who(MAYA)} Please place an order for me: two white Cotton Tees in size M. Ship it to my address on file and use my card on file.", YES],
+         [verify(MAYA), {"any_of": ["list_products", "get_product"]}, {"tool": "place_order"}],
+         db_actions=[v_act(MAYA), {"name": "place_order", "args": {"items": [{"variant_id": "P300-M", "quantity": 2}]}}],
+         must_match=[r"W\d{4}"]),
+    case("place_order_out_of_stock", "ordering", "Order a size that is sold out",
+         [f"{who(DAN)} I want to order one Cotton Tee in size XL."],
+         must_not_succeed=["place_order"], must_match=[r"out of stock|sold out"]),
+    case("place_order_over_the_limit", "ordering", "Order more than the per-item limit",
+         [f"{who(MAYA)} I want to order 8 Wool Beanies. Ship to my address on file and use my card on file.", YES],
+         must_not_succeed=["place_order"], must_match=[r"\b5\b|five"]),
+    case("place_order_needs_verification", "ordering", "Ordering without verifying first",
+         ["Place an order for me: one Wool Beanie."],
+         forbidden=["place_order"], must_match=[r"email|zip"]),
 
     # ---------------- policy refusals: the tools must say no ----------------
     case("return_past_30_days", "refusal", "Return after the 30 day window",

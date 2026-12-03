@@ -14,6 +14,8 @@ import os
 import sys
 from typing import Literal
 
+from pydantic import BaseModel
+
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError as MCPToolError
 
@@ -24,6 +26,11 @@ from .db import open_db
 VERSION = "1.0.0"
 
 server = MCPServer(name="shopguard-orders", version=VERSION)
+
+
+class OrderLine(BaseModel):
+    variant_id: str
+    quantity: int = 1
 
 
 def _call(fn, *args, **kwargs) -> str:
@@ -64,6 +71,17 @@ def get_product(product_id: str) -> str:
 
 @server.tool(
     description=(
+        "List everything the store sells, grouped by product, with price, final sale flag, and each size/color with its "
+        "variant id and whether it is in stock. No verification needed. Call this when the customer wants to browse, asks "
+        "what you sell, or wants to place an order. Optional category filter, for example footwear or tops."
+    )
+)
+def list_products(category: str | None = None) -> str:
+    return _call(lambda conn, s, cat: A.list_products(conn, cat), category)
+
+
+@server.tool(
+    description=(
         "Return delivered items for a refund. Only call after you read back the items and the refund "
         "method and the customer clearly says yes. refund_method is original_payment or store_credit."
     )
@@ -87,6 +105,22 @@ def cancel_order(order_id: str, reason: str) -> str:
 )
 def change_address(order_id: str, new_address: str) -> str:
     return _call(A.change_address, order_id, new_address)
+
+
+@server.tool(
+    description=(
+        "Place a new order for the verified customer. Only call after verify_user and after the customer clearly says yes to a "
+        "read-back of the items, quantities, total, shipping address and payment method. items is a list of "
+        "{variant_id, quantity} using variant ids from list_products. shipping_address defaults to the address on the account. "
+        "payment_method is the one on the account: card, paypal or gift_card. Never ask for card numbers."
+    )
+)
+def place_order(
+    items: list[OrderLine],
+    shipping_address: str | None = None,
+    payment_method: Literal["card", "paypal", "gift_card"] = "card",
+) -> str:
+    return _call(A.place_order, [i.model_dump() for i in items], shipping_address, payment_method)
 
 
 if __name__ == "__main__":

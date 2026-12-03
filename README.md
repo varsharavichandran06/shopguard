@@ -11,6 +11,7 @@ A chatbot built on a language model can hold the conversation, but it is risky t
 ## What ShopGuard does
 
 - Handles returns, exchanges, cancellations, address changes and order lookups in a multi turn chat.
+- Lets customers browse the whole catalog and place a new order in chat, with stock and quantity limits enforced by the tools.
 - Verifies the customer before showing or changing anything, and never reveals that another customer's order exists.
 - Answers policy questions from the store's own policy documents and cites where the answer came from.
 - Hands the conversation to a human when a case needs one, such as a damaged high value item.
