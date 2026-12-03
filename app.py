@@ -100,6 +100,10 @@ def new_conversation() -> None:
     st.session_state.cid = cid
     st.session_state.db = str(fresh_copy(STORE_DB, folder / f"{cid}.db"))
     st.session_state.session_path = str(folder / f"{cid}.session.json")
+    # the seeded store already has some history; remember where it ends so only this chat's changes are shown
+    conn = open_db(st.session_state.db)
+    st.session_state.first_event = conn.execute("SELECT COALESCE(MAX(id), 0) FROM order_events").fetchone()[0]
+    conn.close()
     st.session_state.history = []
     st.session_state.messages = []  # what we show: role, text, tool calls
     st.session_state.turns = 0
@@ -502,8 +506,12 @@ with store_tab:
     else:
         st.info("No customer verified yet.")
     st.markdown("**Changes made in this chat**")
-    events = conn.execute("SELECT order_id, event, detail FROM order_events ORDER BY id").fetchall()
-    st.dataframe([dict(r) for r in events], width="stretch", hide_index=True)
+    events = conn.execute("SELECT order_id, event, detail FROM order_events WHERE id > ? ORDER BY id",
+                          (st.session_state.get("first_event", 0),)).fetchall()
+    if events:
+        st.dataframe([dict(r) for r in events], width="stretch", hide_index=True)
+    else:
+        st.caption("No changes yet.")
     conn.close()
 
 # ---------- harness (live) ----------
