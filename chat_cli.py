@@ -15,10 +15,9 @@ from shopguard.tracing import setup_tracing
 
 async def main(rules: str) -> None:
     setup_tracing()
-    if not STORE_DB.exists():
-        from data.seed import seed
+    from data.seed import ensure_store
 
-        seed()
+    ensure_store(STORE_DB)
     cid = uuid.uuid4().hex[:8]
     db = fresh_copy(STORE_DB, TMP_DIR / "cli" / f"{cid}.db")
     session = TMP_DIR / "cli" / f"{cid}.session.json"

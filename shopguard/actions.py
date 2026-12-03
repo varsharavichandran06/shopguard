@@ -115,7 +115,10 @@ def get_user_orders(conn, s: Session) -> list[dict]:
         (uid,),
     ).fetchall()
     orders = [dict(r) for r in rows]
+    today = get_today(conn)
     for o in orders:  # say WHAT was ordered, not just how many
+        if o["delivered_at"]:
+            o["days_since_delivery"] = rules.days_since(o["delivered_at"], today)
         o["products"] = [
             dict(r)
             for r in conn.execute(

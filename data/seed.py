@@ -1,4 +1,4 @@
-"""Build data/store.db from scratch. Same output every run.
+"""Build data/store.db from scratch. Same output every run, with dates counted back from today.
 
 Run:  python -m data.seed            (or: python data/seed.py)
 """
@@ -10,15 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shopguard.config import SCHEMA_PATH, STORE_DB, STORE_TODAY  # noqa: E402
+from shopguard.config import SCHEMA_PATH, STORE_DB, store_today  # noqa: E402
 from shopguard.db import open_db  # noqa: E402
-
-TODAY = date.fromisoformat(STORE_TODAY)
-
-
-def days_ago(n: int) -> str:
-    return (TODAY - timedelta(days=n)).isoformat()
-
 
 PRODUCTS = [
     # id, name, category, final_sale, sizes, colors, price_cents
@@ -150,9 +143,14 @@ LAST = ["Adams", "Bose", "Cruz", "Diaz", "Evans", "Fox", "Garcia", "Huang", "Ito
 def seed(db_path: Path = STORE_DB) -> Path:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    if db_path.exists():
-        db_path.unlink()  # always start clean
-    conn = open_db(db_path)
+    today = date.fromisoformat(store_today())
+
+    def days_ago(n: int) -> str:
+        return (today - timedelta(days=n)).isoformat()
+
+    building = db_path.with_name(f"{db_path.name}.{os.getpid()}.building")  # swap in only when complete
+    building.unlink(missing_ok=True)  # always start clean
+    conn = open_db(building)
     conn.executescript(SCHEMA_PATH.read_text())
     rng = random.Random(42)  # seeded: same "random" filler every run
     price: dict[str, int] = {}
@@ -171,7 +169,7 @@ def seed(db_path: Path = STORE_DB) -> Path:
             )
 
     with conn:  # one transaction: all or nothing
-        conn.execute("INSERT INTO store_config VALUES ('store_today', ?)", (STORE_TODAY,))
+        conn.execute("INSERT INTO store_config VALUES ('store_today', ?)", (today.isoformat(),))
         for pid, name, cat, final, sizes, colors, cents in PRODUCTS:
             conn.execute("INSERT INTO products VALUES (?,?,?,?)", (pid, name, cat, final))
             for size in sizes:
@@ -212,7 +210,22 @@ def seed(db_path: Path = STORE_DB) -> Path:
                 add_order(uid, address, f"W{order_no}", status, rng.choice(["card", "paypal", "gift_card"]), placed, delivered, items)
                 order_no += 1
     conn.close()
+    os.replace(building, db_path)
     return db_path
+
+
+def ensure_store(db_path: Path = STORE_DB) -> Path:
+    """Seed the store if it is missing or was built for another day."""
+    db_path = Path(db_path)
+    if db_path.exists():
+        conn = open_db(db_path)
+        try:
+            row = conn.execute("SELECT value FROM store_config WHERE key = 'store_today'").fetchone()
+        finally:
+            conn.close()
+        if row and row[0] == store_today():
+            return db_path
+    return seed(db_path)
 
 
 if __name__ == "__main__":

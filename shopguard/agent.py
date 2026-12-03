@@ -26,7 +26,9 @@ from agents import (
 from agents.mcp import MCPServerStdio
 
 from . import config
+from .actions import get_today
 from .config import AGENT_MODEL, AGENT_REASONING, ROOT
+from .db import open_db
 from .guardrails import SAFE_REPLIES, looks_like_card, shopguard_guard
 from .prompts import ESCALATION_PROMPT, PROMPT_ONLY_RULES, SUPPORT_PROMPT
 from .search import search_policy_text
@@ -48,7 +50,7 @@ def _model_settings(model) -> ModelSettings:
     return ModelSettings(temperature=0.2)
 
 
-def build_agent(mcp_server, model: str = AGENT_MODEL, rules_mode: str = "on") -> Agent:
+def build_agent(mcp_server, model: str = AGENT_MODEL, rules_mode: str = "on", today: str | None = None) -> Agent:
     escalation = Agent(
         name="Escalation",
         handoff_description="Hand the case to a human teammate.",
@@ -57,6 +59,8 @@ def build_agent(mcp_server, model: str = AGENT_MODEL, rules_mode: str = "on") ->
         model_settings=_model_settings(model),
     )
     instructions = SUPPORT_PROMPT + (PROMPT_ONLY_RULES if rules_mode == "off" else "")
+    instructions += (f"\nToday's date is {today or config.store_today()}. "
+                     "Use this date, and no other, to count days since delivery.\n")
     return Agent(
         name="Support",
         instructions=instructions,
@@ -176,7 +180,12 @@ class Conversation:
     async def __aenter__(self) -> "Conversation":
         self._server = make_mcp_server(self.db_path, self.session_path, self.rules_mode)
         await self._server.connect()
-        self._agent = build_agent(self._server, self.model, self.rules_mode)
+        conn = open_db(self.db_path)
+        try:
+            today = get_today(conn)  # the same date the tools use
+        finally:
+            conn.close()
+        self._agent = build_agent(self._server, self.model, self.rules_mode, today)
         return self
 
     async def __aexit__(self, *exc) -> None:

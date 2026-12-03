@@ -91,10 +91,9 @@ async def run_trial(task: dict, trial: int, run_dir: Path, args, client: AsyncOp
 
 async def main(args) -> dict:
     setup_tracing()
-    if not config.STORE_DB.exists():
-        from data.seed import seed
+    from data.seed import ensure_store
 
-        seed()
+    ensure_store(config.STORE_DB)
     tasks = load_tasks(args.suite, args.tasks)
     if not tasks:
         raise SystemExit("No tasks matched.")

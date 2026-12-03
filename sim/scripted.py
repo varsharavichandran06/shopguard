@@ -256,10 +256,9 @@ def main() -> int:
     cases = [c for c in CASES if not args.cases or c["id"] in args.cases]
     if not cases:
         sys.exit("No matching cases.")
-    if not config.STORE_DB.exists():
-        from data.seed import seed
+    from data.seed import ensure_store
 
-        seed()
+    ensure_store(config.STORE_DB)
     print(f"tracing: {setup_tracing()}")
     run_dir = config.TMP_DIR / "scripted"
     run_dir.mkdir(parents=True, exist_ok=True)

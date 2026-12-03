@@ -33,7 +33,7 @@ A chatbot built on a language model can hold the conversation, but it is risky t
 | Rules enforced in tools, not the prompt | Prompts are suggestions. Tools are guarantees. The ablation run measures the gap. |
 | Same error for "order missing" and "not yours" | The agent can never reveal that another customer's order exists. |
 | All or nothing writes | A return of two items where one is final sale changes nothing. |
-| Fixed store clock and seeded data | Same answers every run, so test results are comparable. |
+| Seeded data with dates counted back from today | Orders never go stale, and each keeps the same age, so test results stay comparable. |
 | Logic in `actions.py`, thin MCP wrapper | The grader replays the exact code the agent calls. |
 | Session in a small file per conversation | The MCP server can restart per turn, so the web app stays stateless. |
 | Grade the database, not the words | Many replies can be right. Only one end state is. |

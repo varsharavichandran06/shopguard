@@ -51,3 +51,35 @@ def test_bm25_search_and_floor():
     idx = PolicyIndex(use_vectors=False)
     assert idx.search("price match", k=3)[0]["doc_id"] == "faq#price-matching"
     assert idx.search("capital of france", k=3) == []
+
+
+def test_order_dates_are_counted_back_from_today(tmp_path, monkeypatch):
+    from datetime import date
+
+    from data.seed import ensure_store
+    from shopguard.db import open_db
+
+    def delivered_days_ago(path):
+        conn = open_db(path)
+        today = conn.execute("SELECT value FROM store_config WHERE key = 'store_today'").fetchone()[0]
+        when = conn.execute("SELECT delivered_at FROM orders WHERE id = 'W1043'").fetchone()[0]
+        conn.close()
+        return today, (date.fromisoformat(today) - date.fromisoformat(when)).days
+
+    path = tmp_path / "s.db"
+    monkeypatch.delenv("STORE_TODAY", raising=False)
+    ensure_store(path)
+    assert delivered_days_ago(path) == (date.today().isoformat(), 10)
+    monkeypatch.setenv("STORE_TODAY", "2030-03-15")          # another day: rebuilt, same age
+    ensure_store(path)
+    assert delivered_days_ago(path) == ("2030-03-15", 10)
+
+
+def test_order_list_says_how_old_each_delivery_is(db):
+    from shopguard import actions as A
+
+    s = A.Session()
+    A.verify_user(db, s, email="maya.lee@example.com", zip="94110")
+    ages = {o["id"]: o.get("days_since_delivery") for o in A.get_user_orders(db, s)}
+    assert ages == {"W1042": 45, "W1043": 10}
+

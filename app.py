@@ -88,10 +88,9 @@ st.markdown(
 
 # ---------- helpers ----------
 def ensure_store() -> None:
-    if not STORE_DB.exists():
-        from data.seed import seed
+    from data.seed import ensure_store as build_if_stale
 
-        seed()
+    build_if_stale(STORE_DB)  # order dates are counted back from today, so an old store is rebuilt
 
 
 def new_conversation() -> None:

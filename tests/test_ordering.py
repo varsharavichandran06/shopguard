@@ -60,7 +60,7 @@ def test_place_order_creates_a_pending_order_and_takes_stock(db):
     assert r["shipping_address"] == "12 Valencia St, San Francisco, CA 94110"      # the address on the account
     assert r["payment_method"] == "card"
     order = db.execute("SELECT * FROM orders WHERE id = ?", (r["order_id"],)).fetchone()
-    assert order["user_id"] == "U1001" and order["status"] == "pending" and order["placed_at"] == "2026-11-01"
+    assert order["user_id"] == "U1001" and order["status"] == "pending" and order["placed_at"] == A.get_today(db)
     assert one(db, "SELECT COUNT(*) FROM order_items WHERE order_id = ?", r["order_id"]) == 3
     assert one(db, "SELECT stock FROM variants WHERE id='P300-M'") == before - 2
     assert one(db, "SELECT COUNT(*) FROM order_events WHERE order_id = ? AND event = 'placed'", r["order_id"]) == 1

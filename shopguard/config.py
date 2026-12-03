@@ -1,5 +1,6 @@
 """Central settings. Every value can be overridden with an environment variable."""
 import os
+from datetime import date
 from pathlib import Path
 
 try:  # load .env if python-dotenv is installed
@@ -23,8 +24,14 @@ OBSERVABILITY_DIR = ROOT / "observability"  # written locally by `python -m sim.
 # CI publishes results to this branch. The app downloads them over HTTPS. Set OBSERVABILITY_URL="" to use local files only.
 OBSERVABILITY_URL = os.environ.get("OBSERVABILITY_URL", "https://raw.githubusercontent.com/varsharavichandran06/shopguard/observability-data")
 
-# The store's fixed clock. Rules never read the real date.
-STORE_TODAY = "2026-11-01"
+
+
+def store_today() -> str:
+    """The date the store is seeded with: today. Set STORE_TODAY=YYYY-MM-DD to pin it.
+    Order dates are seeded as "today minus N days", so each order keeps the same age on any day.
+    Rules read the date saved in the database, never the clock."""
+    return os.environ.get("STORE_TODAY") or date.today().isoformat()
+
 
 # Models. Agent and judge are different on purpose: a model should not grade itself.
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "gpt-5-mini")
